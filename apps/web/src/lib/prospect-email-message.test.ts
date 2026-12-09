@@ -67,7 +67,7 @@ describe("redundant sign-off before the Gmail HTML signature", () => {
     expect(emailBodyWithoutRedundantSignoff(body,signature)).toBe(unsigned);
     expect(emailTextWithSignature(body,signature.text)).toBe(body);
     const html = emailHtmlWithSignature(body,signature.html,signature.text);
-    expect(html).toContain(`Vous pouvez me répondre pour ne plus être contacté.</div><br><div class="gmail_signature" data-smartmail="gmail_signature">${signature.html}`);
+    expect(html).toContain(`Vous pouvez me répondre pour ne plus être contacté.</div><br><div class="gmail_signature" data-smartmail="gmail_signature" style="margin-left:0;padding-left:0;text-align:left">${signature.html}`);
     expect(html.match(/Dorian Exemple/g)).toHaveLength(1);
   });
 

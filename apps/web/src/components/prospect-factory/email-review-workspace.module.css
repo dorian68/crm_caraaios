@@ -108,7 +108,7 @@
 .workspace button:disabled { cursor: not-allowed; }.workspace button:disabled:not(.send) { opacity: .55; }.workspace button:focus-visible,.workspace a:focus-visible,.workspace input:focus-visible,.workspace textarea:focus-visible,.workspace summary:focus-visible,.message:focus-visible { outline: 2px solid #5066bf; outline-offset: 3px; }
 .spin { animation: email-spin 1s linear infinite; }@keyframes email-spin { to { transform: rotate(360deg); } }
 .connected > div > span { display: block; }
-.signatureHtml { margin-top: 24px; white-space: normal; line-height: 1.5; overflow-x: auto; overflow-wrap: anywhere; }
+.signatureHtml { margin: 24px 0 0; padding-left: 0; text-align: left; white-space: normal; line-height: 1.5; overflow-x: auto; overflow-wrap: anywhere; }
 .signatureHtml img,.signatureHtml table { max-width: 100% !important; }.signatureHtml img { object-fit: contain; }
 .companyBrief { padding: 12px 27px; border-bottom: 1px solid #e5eaf4; background: #f8faff; }
 .companyBrief > span { display: block; color: #526585; font-size: 9px; font-weight: 750; letter-spacing: .04em; }

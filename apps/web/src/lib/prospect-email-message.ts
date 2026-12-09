@@ -55,5 +55,5 @@ export function emailHtmlWithSignature(body: string, signatureHtml: string, sign
   const escaped = unsignedBody.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;")
     .replace(/"/g,"&quot;").replace(/'/g,"&#39;").replace(/\r\n?|\n/g,"<br>");
   return `<div>${escaped}</div>${signatureHtml && !emailHasSignature(unsignedBody,signatureText)
-    ? `<br><div class="gmail_signature" data-smartmail="gmail_signature">${signatureHtml}</div>` : ""}`;
+    ? `<br><div class="gmail_signature" data-smartmail="gmail_signature" style="margin-left:0;padding-left:0;text-align:left">${signatureHtml}</div>` : ""}`;
 }

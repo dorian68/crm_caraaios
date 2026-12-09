@@ -350,6 +350,12 @@ describe("Gmail connection and MIME",() => {
   });
   it("preserves a signature's formatting, links and logo while removing executable HTML and CSS",()=>{
     const signature=cleanGmailSignature('<table style="border-collapse:collapse"><tr><td style="color:#123456;font-family:Arial;font-size:12px;position:fixed;background-image:url(https://attacker.test/pixel)"><b>Dorian &amp; Équipe</b><br><a href="https://caraaios.com">Caraaios</a><img src="https://caraaios.com/logo.png" onerror="alert(1)" width="120"><img src="data:image/svg+xml;base64,xxx"><a href="javascript:alert(1)">Lien</a><script>bad()</script></td></tr></table>');
+    const aligned=cleanGmailSignature('<table style="margin-left:0"><tr><td style="border-left:4px solid rgb(146, 255, 22);padding:2px 0 1px 15px"><span style="letter-spacing:.9px">Caraaios</span><img src="https://caraaios.com/logo.png" style="height:auto"></td></tr></table>');
+    expect(aligned.html).toContain("margin-left:0");
+    expect(aligned.html).toContain("border-left:4px solid rgb(146, 255, 22)");
+    expect(aligned.html).toContain("padding:2px 0 1px 15px");
+    expect(aligned.html).toContain("letter-spacing:.9px");
+    expect(aligned.html).toContain("height:auto");
     expect(signature.html).toContain('color:#123456');expect(signature.html).toContain('width="120"');
     expect(signature.html).toContain('href="https://caraaios.com"');expect(signature.text).toContain("Dorian & Équipe");
     expect(signature.html).not.toMatch(/onerror|javascript:|<script|position:|background-image|data:image\/svg/);

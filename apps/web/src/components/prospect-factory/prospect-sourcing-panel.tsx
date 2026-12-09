@@ -3,7 +3,7 @@
 import { ChevronDown, ChevronRight, Search } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { CompanyInput } from "@/lib/b2b-orchestrator-contract";
-import type { SourcingEntry, SourcingRun } from "@/lib/prospect-sourcing-contract";
+import { sourcingPublicFeedLabels, sourcingPublicFeeds, type SourcingEntry, type SourcingPublicFeed, type SourcingRun } from "@/lib/prospect-sourcing-contract";
 import {
   SourcingRunCounts,
   sourcingApi,
@@ -34,6 +34,7 @@ const reasons: Record<string, string> = {
   crm_existing_name_commune: "Même raison sociale ou enseigne dans la même commune et le même territoire.",
   crm_existing_name_domain: "Même entreprise et même domaine professionnel.",
   crm_ambiguous_identity: "Rapprochement CRM à confirmer. Identité ou commune à vérifier.",
+  official_identity_unconfirmed: "SIREN de la source prioritaire à confirmer dans le registre.",
 };
 type Page = { run: SourcingRun; entries: SourcingEntry[]; nextCursor: string | null };
 type Query = { runId: string; category: keyof typeof categories | ""; cursors: string[] };
@@ -151,6 +152,7 @@ export function ProspectSourcingPanel({
     const optionalNumber = (name: string) => data.get(name) === "" ? undefined : Number(data.get(name));
     const employeeMin = optionalNumber("employeeMin");
     const employeeMax = optionalNumber("employeeMax");
+    const priorityFeeds = data.getAll("priorityFeeds") as SourcingPublicFeed[];
     if (employeeMin != null && employeeMax != null && employeeMin > employeeMax) {
       setError("L’effectif minimum doit être inférieur ou égal au maximum.");
       return;
@@ -162,6 +164,7 @@ export function ProspectSourcingPanel({
       employeeMin,
       employeeMax,
       targetCount: Number(data.get("targetCount")),
+      ...(priorityFeeds.length ? {priorityFeeds} : {}),
     };
     const payload = JSON.stringify(request);
     if (launch.current?.payload !== payload) launch.current = { payload, key: crypto.randomUUID() };
@@ -204,6 +207,16 @@ export function ProspectSourcingPanel({
       <label>Effectif minimum <input type="number" name="employeeMin" min={0} /></label>
       <label>Effectif maximum <input type="number" name="employeeMax" min={0} /></label>
       <p className={styles.wide}>L’effectif correspond à l’entreprise entière. Une tranche qui chevauche une borne reste à vérifier.</p>
+      <fieldset className={`${styles.wide} ${styles.priority}`} aria-describedby="sourcing-priority-hint">
+        <legend>Sources à examiner en premier</legend>
+        <p id="sourcing-priority-hint">Ces sources peuvent révéler de nouvelles entreprises. Les critères restent vérifiés dans Sirene.</p>
+        <div>
+          {sourcingPublicFeeds.map((source) => <label key={source}>
+            <input name="priorityFeeds" value={source} type="checkbox" disabled={working} />
+            {sourcingPublicFeedLabels[source]}
+          </label>)}
+        </div>
+      </fieldset>
       <button className={styles.primary} type="submit" disabled={working}>{working ? "Collecte en cours…" : "Lancer la collecte"}</button>
     </form>
     {error ? <div className={styles.error} role="alert">
@@ -223,6 +236,7 @@ export function ProspectSourcingPanel({
           <strong aria-live="polite">{working && current.state === "running" ? "Collecte en cours" : sourcingStates[current.state]}</strong>
           <p>{sourcingTerritories[current.request.territory]}{current.request.activityCodes.length ? ` · NAF ${current.request.activityCodes.join(", ")}` : ""}</p>
           <p>{current.source.name}{current.source.referenceDate ? ` · relevé du ${sourcingDate(current.source.referenceDate)}` : ""}</p>
+          {current.source.priority ? <p>{current.source.priority.selected.map((source) => sourcingPublicFeedLabels[source]).join(" · ")} · relevé du {sourcingDate(current.source.priority.observedAt)} · {sourcingNumber.format(current.source.priority.candidates)} SIREN observés</p> : null}
           {!current.noveltyPolicy ? <p>Collecte historique. Le quota d’origine pouvait inclure des entreprises déjà dans le CRM.</p> : null}
         </div>
         {current.state === "running" && !working ? <button className={styles.secondary} type="button" onClick={() => void collect(async () => current)}>Reprendre la collecte</button> : null}
@@ -253,8 +267,15 @@ export function ProspectSourcingPanel({
             <strong>{entry.companyName}</strong>
             <small>{[entry.city, entry.activityCode && `APE de l’entreprise ${entry.activityCode}`, workforceLabel(entry.workforce)].filter(Boolean).join(" · ")}</small>
             <small>{categories[entry.classification]}{entry.reasonCodes.map((code) => reasons[code]).filter(Boolean).map((text) => ` · ${text}`)}</small>
-            <a href={entry.sourceUrl} target="_blank" rel="noreferrer">Source du SIREN {entry.siren}</a>
+            {!entry.reasonCodes.includes("official_identity_unconfirmed") ? <a href={entry.sourceUrl} target="_blank" rel="noreferrer">Source du SIREN {entry.siren}</a> : <small>SIREN observé {entry.siren}</small>}
             {entry.establishmentActivityCode && entry.establishmentActivityCode !== entry.activityCode ? <a href={entry.establishmentSourceUrl} target="_blank" rel="noreferrer">Établissement · {entry.establishmentActivityCode}</a> : null}
+            {entry.feedEvidence?.length ? <details className={styles.evidence}>
+              <summary>Sources complémentaires</summary>
+              {entry.feedEvidence.map((item, index) => <p key={`${item.source}:${item.url}:${index}`}>
+                <a href={item.url} target="_blank" rel="noreferrer">{sourcingPublicFeedLabels[item.source]}</a> · {item.claim}
+                <br /><small>Relevé du {sourcingDate(item.observedAt)}{item.referenceDate ? ` · Date du document ${sourcingDate(item.referenceDate)}` : ""}</small>
+              </p>)}
+            </details> : null}
           </div>
           {canPrepare(entry) ? <button className={styles.secondary} type="button" disabled={Boolean(selected[entry.siren])}
             aria-label={selected[entry.siren] ? `${entry.companyName} dans le lot` : `Ajouter ${entry.companyName} au lot`}

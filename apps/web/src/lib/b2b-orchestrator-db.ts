@@ -5,6 +5,7 @@ import { assertSourcingQualificationInput } from "./prospect-sourcing-service";
 import { sourcingIdentityIndex } from "./prospect-sourcing-identity";
 import {
   createPipelineJobSchema,
+  researchEvidenceFormatErrors,
   type CreatePipelineJob,
   type PipelineItem,
   type PipelineJob,
@@ -171,6 +172,7 @@ export function createPipelineJob(raw: CreatePipelineJob): PipelineJob {
 export function controlPipelineJob(
   id: string,
   action: "pause" | "resume" | "cancel" | "retry",
+  evidenceRetryIds?: string[],
 ) {
   const db = pipelineDb(),
     job = getPipelineJob(id);
@@ -185,10 +187,19 @@ export function controlPipelineJob(
   const now = new Date().toISOString();
   db.exec("BEGIN IMMEDIATE");
   try {
-    if (action === "retry")
+    if (action === "retry" && evidenceRetryIds) {
+      db.prepare(`UPDATE b2b_pipeline_items SET state='queued',stage='research',error=NULL,lease_until=NULL,lease_token=NULL,
+        receipts_json=json_remove(receipts_json,'$.repairCount')
+        WHERE job_id=? AND id IN (${evidenceRetryIds.map(() => "?").join(",")})
+          AND state='needs_enrichment' AND prospect_id IS NULL
+          AND coalesce(json_array_length(json_extract(receipts_json,'$.strategyNoteIds')),0)=0`).run(id,...evidenceRetryIds);
+    } else if (action === "retry")
       db.prepare(
-        "UPDATE b2b_pipeline_items SET state='queued',error=NULL,lease_until=NULL,lease_token=NULL WHERE job_id=? AND state='failed'",
-      ).run(id);
+        `UPDATE b2b_pipeline_items SET state='queued',error=NULL,lease_until=NULL,lease_token=NULL,
+         stage=CASE WHEN stage='research' AND research_json IS NOT NULL AND error IN (?,?,?)
+           THEN 'verify' ELSE stage END
+         WHERE job_id=? AND state='failed'`,
+      ).run(...researchEvidenceFormatErrors,id);
     const state =
       action === "pause"
         ? "paused"

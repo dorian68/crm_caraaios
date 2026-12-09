@@ -4,6 +4,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import {
   auditSchema,
   parseCompanyList,
+  normalizeResearchEvidence,
   SECTION_TITLES,
   validateResearch,
   wordCount,
@@ -273,6 +274,21 @@ describe("Contrats B2B", () => {
         ["crm:test"],
       ),
     ).toThrow("instructions internes");
+  });
+
+  it("normalise les dates partielles et conserve l'adresse citée dans un extrait court", () => {
+    const ref = "crm:camille";
+    const input = research(ref);
+    input.sources[0].publishedAt = "2026-07";
+    input.signals[0].eventDate = "2026";
+    input.sources[0].quote = `${Array(30).fill("contexte").join(" ")} contact@example.com`;
+    input.email!.publishedAddress = {email:"contact@example.com", sourceId:"s1"};
+    const normalized = normalizeResearchEvidence(input);
+    expect(normalized.sources[0].publishedAt).toBeNull();
+    expect(normalized.signals[0].eventDate).toBeNull();
+    expect(wordCount(normalized.sources[0].quote)).toBeLessThanOrEqual(25);
+    expect(normalized.sources[0].quote).toContain("contact@example.com");
+    expect(validateResearch(normalized,[ref]).sources[0].publishedAt).toBeNull();
   });
   it("garde le schéma structuré strict et refuse les IP privées", () => {
     const schema = structuredSchema(auditSchema);

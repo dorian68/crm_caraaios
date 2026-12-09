@@ -70,6 +70,14 @@
 }
 .criteria { margin: 12px 0; }
 .criteria .wide { grid-column: 1 / -1; }
+.priority { border: 1px solid #d2deeb; border-radius: 8px; margin: 0; padding: 8px 10px; min-width: 0; }
+.priority legend { padding: 0 4px; font-size: .76rem; font-weight: 650; color: #405573; }
+.criteria .priority p { margin: 0 0 4px; }
+.priority > div { display: flex; flex-wrap: wrap; column-gap: 12px; row-gap: 2px; }
+.criteria .priority label { display: flex; gap: 5px; align-items: center; min-height: 34px; cursor: pointer; }
+.criteria .priority input[type="checkbox"] { width: auto; min-height: 0; margin: 0; accent-color: #526dc1; }
+.evidence summary { cursor: pointer; width: fit-content; }
+.evidence p { margin: 5px 0; }
 .results { grid-template-columns: minmax(0, 1fr); margin-top: 16px; }
 
 .criteria label, .results label {

@@ -6,6 +6,7 @@ import { getBodaccEventsBySiren } from "./bodacc-db";
 import { getPublicGrantsBySiren } from "./public-grants-db";
 import { getPublicOfficersBySiren } from "./public-officers-db";
 import { getWebsiteEnrichmentsBySiren } from "./website-enrichment-db";
+import { prospectSectorEvidencePath } from "./prospect-sourcing-feeds";
 
 function publicUrl(value: string | null | undefined) {
   try {
@@ -22,32 +23,36 @@ type SectorEvidence = {
   url: string;
   referenceDate: string | null;
   source: string;
+  sourceType?: "discovery" | "trigger" | "context";
+  observedAt?: string;
+  territory?: string;
 };
-let sectorCache: {key:string; observedAt:string; companies:Record<string,SectorEvidence[]>} | undefined;
+const sectorCaches = new Map<string,{key:string; observedAt:string; companies:Record<string,SectorEvidence[]>}>();
 
-function sectorEvidence(siren: string) {
-  const cwd = process.cwd();
-  const root = cwd.replaceAll("\\","/").endsWith("/apps/web") ? resolve(cwd,"../..") : cwd;
-  const path = resolve(root,"data/private/agro971-public-evidence.json");
+function sectorEvidence(siren: string, path: string, territory: string | null) {
   try {
     const stat = statSync(path);
     const key = `${path}:${stat.size}:${stat.mtimeMs}`;
+    let sectorCache = sectorCaches.get(path);
     if (sectorCache?.key !== key) {
       const {schemaVersion,observedAt,companies} = JSON.parse(readFileSync(path,"utf8")) as {
         schemaVersion: number; observedAt:string; companies:Record<string,SectorEvidence[]>;
       };
       if (schemaVersion !== 1 || !companies || !Number.isFinite(Date.parse(observedAt))) return [];
       sectorCache = {key,observedAt,companies};
+      sectorCaches.set(path,sectorCache);
     }
-    return (sectorCache.companies[siren] ?? []).slice(0,8).filter((entry) => publicUrl(entry.url))
-      .map((entry) => ({...entry,observedAt:sectorCache!.observedAt}));
+    return (sectorCache.companies[siren] ?? [])
+      .filter((entry) => (!territory || !entry.territory || entry.territory === territory) && publicUrl(entry.url))
+      .slice(0,8)
+      .map((entry) => ({...entry,observedAt:entry.observedAt ?? sectorCache!.observedAt}));
   } catch {
     return [];
   }
 }
 
 /** Reuse the local public sources already indexed by legal entity. */
-export function registryEvidenceHints(siren: string) {
+export function registryEvidenceHints(siren: string, territory: string | null = null) {
   const websites = (getWebsiteEnrichmentsBySiren(siren) ?? [])
     .filter((site) => site.fetch_status === "ok" && !site.meta_robots_restricted)
     .slice(0, 3)
@@ -72,5 +77,10 @@ export function registryEvidenceHints(siren: string) {
       authority:grant.awarding_authority, purpose:grant.purpose?.slice(0,600), awardDate:grant.convention_date,
       url:publicUrl(grant.dataset_url ?? grant.resource_url), license:grant.license_name,
     })).filter((grant) => grant.url);
-  return { websites, officers, legalEvents, grantRecords, sectorEvidence:sectorEvidence(siren) };
+  const cwd = process.cwd();
+  const root = cwd.replaceAll("\\","/").endsWith("/apps/web") ? resolve(cwd,"../..") : cwd;
+  return { websites, officers, legalEvents, grantRecords, sectorEvidence:[
+    ...sectorEvidence(siren,resolve(root,"data/private/prospecting-reviewed-evidence.json"),territory),
+    ...sectorEvidence(siren,prospectSectorEvidencePath(),territory),
+  ] };
 }

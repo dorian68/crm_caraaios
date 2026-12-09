@@ -11,6 +11,7 @@ import {
   type SourcingClassification,
   type SourcingCrmMatch,
   type SourcingEntry,
+  type SourcingFeedEvidence,
   type SourcingPage,
   type SourcingReason,
   type SourcingRequest,
@@ -20,6 +21,7 @@ import {
 } from "./prospect-sourcing-contract";
 import { sourcingDb, sourcingWrite } from "./prospect-sourcing-db";
 import { sourcingIdentityIndex } from "./prospect-sourcing-identity";
+import { readSourcingFeedPriority } from "./prospect-sourcing-feeds";
 
 const sourcePageSize = 750;
 const sireneUrl = "https://www.data.gouv.fr/datasets/base-sirene-des-entreprises-et-de-leurs-etablissements-siren-siret";
@@ -148,12 +150,17 @@ function openRegistry(territory: SourcingRequest["territory"]) {
   }
 }
 
-function registryPage(db: DatabaseSync, request: SourcingRequest, after: string) {
-  const territories = request.territory === "all" ? ["971", "972", "973"] : [request.territory];
+function requestedTerritories(territory: SourcingRequest["territory"]): SourcingTerritory[] {
+  return territory === "all" ? ["971", "972", "973"] : [territory];
+}
+
+function registryPage(db: DatabaseSync, request: SourcingRequest, after: string, seedSirens?: string[]) {
+  const territories = requestedTerritories(request.territory);
   const codePatterns = request.activityCodes.map((code) => /^[0-9]{4}[A-Z]$/.test(code) ? code : `${code}%`);
   const matches = (column: string) => codePatterns.map(() => `REPLACE(UPPER(${column}),'.','') LIKE ?`).join(" OR ");
   const localOrder = codePatterns.length ? `CASE WHEN ${matches("local.naf_code")} THEN 0 ELSE 1 END,` : "";
-  const selection = codePatterns.length ? `AND (${matches("c.primary_activity")} OR ${matches("e.naf_code")})` : "";
+  const selection = seedSirens ? `AND c.siren IN (${seedSirens.map(() => "?").join(",")})`
+    : codePatterns.length ? `AND (${matches("c.primary_activity")} OR ${matches("e.naf_code")})` : "";
   const companyColumns = db.prepare("PRAGMA table_info(companies)").all();
   const establishmentColumns = db.prepare("PRAGMA table_info(establishments)").all();
   const companyAlias = companyColumns.some(({ name }) => name === "usual_name") ? "c.usual_name" : "NULL";
@@ -178,7 +185,7 @@ function registryPage(db: DatabaseSync, request: SourcingRequest, after: string)
     LIMIT ?
   `;
   return db.prepare(sql).all(
-    ...territories, ...codePatterns, after, ...codePatterns, ...codePatterns, sourcePageSize,
+    ...territories, ...codePatterns, after, ...(seedSirens ?? [...codePatterns, ...codePatterns]), sourcePageSize,
   ) as Candidate[];
 }
 
@@ -247,27 +254,74 @@ function classify(candidate: Candidate, request: SourcingRequest, hasRoom: boole
   };
 }
 
+function unconfirmedFeedEntry(siren: string, evidence: SourcingFeedEvidence[]): StoredEntry {
+  const first = evidence[0];
+  return {
+    siren,
+    siret: evidence.find((item) => item.siret)?.siret ?? "",
+    companyName: `SIREN ${siren}`,
+    city: "",
+    territory: first.territory!,
+    establishmentCount: 0,
+    establishmentCountScope: "registry_coverage",
+    classification: "uncertain",
+    reasonCodes: ["official_identity_unconfirmed"],
+    activityCode: null,
+    establishmentActivityCode: null,
+    workforce: { band: null, minimum: null, maximum: null, year: null, scope: "legal_unit" },
+    sourceUrl: first.url,
+    establishmentSourceUrl: first.url,
+    referenceDate: first.referenceDate,
+    feedEvidence: evidence,
+  };
+}
+
+function pendingSourcingSeeds(id: string, limit: number) {
+  return sourcingDb().prepare(`SELECT seed.siren,seed.evidence_json FROM prospect_sourcing_seed_evidence seed
+    WHERE seed.run_id=? AND NOT EXISTS (
+      SELECT 1 FROM prospect_sourcing_entries entry WHERE entry.run_id=seed.run_id AND entry.siren=seed.siren
+    ) ORDER BY seed.siren LIMIT ?`).all(id,limit) as Array<{siren:string;evidence_json:string}>;
+}
+
 function advanceLocked(row: StoredRun, registry: ReturnType<typeof openRegistry>): SourcingRun {
   const run = mapRun(row);
   if (run.state !== "running") return run;
   if (row.source_fingerprint !== registry.fingerprint) {
     throw new SourcingError("Le stock Sirene a changé depuis le lancement. Créez une nouvelle recherche pour ce millésime.", "SOURCING_SOURCE_CHANGED", 409);
   }
-  const candidates = registryPage(registry.db, run.request, row.scan_cursor);
+  const seeds = run.source.priority ? pendingSourcingSeeds(run.id,sourcePageSize) : [];
+  const scanningSeeds = seeds.length > 0;
+  const candidates = registryPage(registry.db, run.request, row.scan_cursor, scanningSeeds ? seeds.map(({siren}) => siren) : undefined);
   const db = sourcingDb();
   const crmMatch = row.novelty_policy === "new_crm_only" ? sourcingIdentityIndex(db) : null;
-  const insert = db.prepare("INSERT INTO prospect_sourcing_entries(run_id,siren,classification,evidence_json,crm_exclusion) VALUES(?,?,?,?,?)");
+  const insert = db.prepare(`INSERT INTO prospect_sourcing_entries(run_id,siren,classification,evidence_json,crm_exclusion)
+    VALUES(?,?,?,?,?) ON CONFLICT(run_id,siren) DO NOTHING`);
   let included = run.counts.target;
-  for (const candidate of candidates) {
-    const entry = classify(candidate, run.request, included < run.request.targetCount, crmMatch?.(candidate) ?? null);
-    if (entry.classification === "target") included += 1;
+  function store(entry: StoredEntry) {
     const excluded = entry.classification === "existing";
-    insert.run(run.id, entry.siren, excluded ? "outside" : entry.classification, JSON.stringify(entry), excluded ? 1 : 0);
+    const result = insert.run(run.id, entry.siren, excluded ? "outside" : entry.classification, JSON.stringify(entry), excluded ? 1 : 0);
+    if (result.changes && entry.classification === "target") included += 1;
   }
-  const state = included >= run.request.targetCount ? "target_reached" :
-    candidates.length < sourcePageSize ? "exhausted" : "running";
+  if (scanningSeeds) {
+    const registries = new Map(candidates.map((candidate) => [candidate.siren,candidate]));
+    for (const seed of seeds) {
+      const evidence = JSON.parse(seed.evidence_json) as SourcingFeedEvidence[];
+      const candidate = registries.get(seed.siren);
+      store(candidate ? {
+        ...classify(candidate, run.request, included < run.request.targetCount, crmMatch?.(candidate) ?? null),
+        feedEvidence: evidence,
+      } : unconfirmedFeedEntry(seed.siren,evidence));
+    }
+  } else {
+    for (const candidate of candidates) {
+      store(classify(candidate, run.request, included < run.request.targetCount, crmMatch?.(candidate) ?? null));
+    }
+  }
+  const seedsRemaining = scanningSeeds && pendingSourcingSeeds(run.id,1).length > 0;
+  const state = seedsRemaining ? "running" : included >= run.request.targetCount ? "target_reached" :
+    !scanningSeeds && candidates.length < sourcePageSize ? "exhausted" : "running";
   sourcingDb().prepare("UPDATE prospect_sourcing_runs SET state=?,scan_cursor=?,updated_at=?,background_error=NULL WHERE id=?")
-    .run(state, candidates.at(-1)?.siren ?? row.scan_cursor, new Date().toISOString(), run.id);
+    .run(state, scanningSeeds ? row.scan_cursor : candidates.at(-1)?.siren ?? row.scan_cursor, new Date().toISOString(), run.id);
   return mapRun(getRunRow(run.id));
 }
 
@@ -289,8 +343,21 @@ export function createSourcingRun(raw: CreateSourcingRun): SourcingRun {
     try {
       const id = randomUUID();
       const now = new Date().toISOString();
+      const selected = input.request.priorityFeeds;
+      const priority = selected?.length ? readSourcingFeedPriority(selected,requestedTerritories(input.request.territory)) : null;
+      if (selected?.length && !priority)
+        throw new SourcingError("Les données des sources prioritaires sont indisponibles.", "SOURCING_FEEDS_UNAVAILABLE", 503);
+      if (priority?.unavailable.length)
+        throw new SourcingError(`Sources prioritaires non disponibles pour ce territoire : ${priority.unavailable.join(", ")}.`, "SOURCING_FEEDS_UNAVAILABLE", 503);
+      const source = priority && selected ? {...registry.source, priority:{
+        selected, observedAt:priority.observedAt, candidates:priority.companies.size, siretMatches:priority.siretMatches,
+      }} : registry.source;
       db.prepare(`INSERT INTO prospect_sourcing_runs(id,idempotency_key,request_json,source_json,source_fingerprint,state,created_at,updated_at,novelty_policy)
-        VALUES(?,?,?,?,?,'running',?,?,'new_crm_only')`).run(id, input.idempotencyKey, request, JSON.stringify(registry.source), registry.fingerprint, now, now);
+        VALUES(?,?,?,?,?,'running',?,?,'new_crm_only')`).run(id, input.idempotencyKey, request, JSON.stringify(source), registry.fingerprint, now, now);
+      if (priority) {
+        const seed = db.prepare("INSERT INTO prospect_sourcing_seed_evidence(run_id,siren,evidence_json) VALUES(?,?,?)");
+        for (const [siren,evidence] of priority.companies) seed.run(id,siren,JSON.stringify(evidence));
+      }
       return advanceLocked(getRunRow(id), registry);
     } finally {
       registry.db.close();

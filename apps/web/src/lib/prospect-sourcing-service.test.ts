@@ -1,4 +1,4 @@
-import { mkdtempSync, utimesSync } from "node:fs";
+import { mkdtempSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -17,6 +17,7 @@ import {
 } from "./prospect-sourcing-service";
 
 let registryPath: string;
+let feedPath: string;
 vi.mock("./b2b-orchestrator-worker", () => ({ startPipelineWorker: vi.fn() }));
 function seedRegistry() {
   const db = new DatabaseSync(registryPath);
@@ -63,8 +64,10 @@ beforeEach(() => {
   closeProspectCrmDatabase();
   const directory = mkdtempSync(join(tmpdir(), "caraaios-sourcing-test-"));
   registryPath = join(directory, "sirene.sqlite");
+  feedPath = join(directory, "sector-feed.json");
   vi.stubEnv("PROSPECTS_CRM_DB_PATH", join(directory, "crm.sqlite"));
   vi.stubEnv("ANTILLES_GUYANE_ENTERPRISE_DB_PATH", registryPath);
+  vi.stubEnv("PROSPECT_SECTOR_EVIDENCE_PATH", feedPath);
 });
 afterEach(() => {
   closeProspectCrmDatabase();
@@ -72,6 +75,70 @@ afterEach(() => {
 });
 
 describe("sourcing Sirene inclusif", () => {
+  const bioEvidence = {
+    source: "agence_bio", category: "certification", claim: "Opérateur certifié", url: "https://example.fr/certificat",
+    territory: "971", referenceDate: "2026-04-10",
+  };
+  function writeBioFeed(companies: Record<string, Array<typeof bioEvidence>>) {
+    writeFileSync(feedPath,JSON.stringify({ schemaVersion: 1, observedAt: "2026-12-09", companies }));
+  }
+
+  it("prioritizes exact public feed identities and keeps ineligible observations with their evidence", () => {
+    const registry = seedRegistry();
+    for (const siren of ["090000001", "190000002", "190000003", "190000004"]) {
+      company(registry, siren, siren === "190000003" ? "00" : "03");
+      local(registry, siren);
+    }
+    registry.close();
+    writeBioFeed({
+      "190000002": [bioEvidence, bioEvidence],
+      "190000003": [bioEvidence],
+      "190000004": [{...bioEvidence, territory:"972"}],
+      "190000005": [bioEvidence],
+    });
+    const run = createSourcingRun({ ...request, request: { ...request.request, priorityFeeds:["agence_bio"] } });
+    expect(run).toMatchObject({ state: "target_reached", source: { priority: {
+      selected: ["agence_bio"], observedAt:"2026-12-09", candidates: 3,
+    }}, counts: {target:1, outside:1, uncertain:1, total:3} });
+    const entries = getSourcingPage(run.id,{ limit:10 }).entries;
+    expect(entries.map(({siren,classification,reasonCodes}) => ({siren,classification,reasonCodes}))).toEqual([
+      {siren:"190000002",classification:"target",reasonCodes:["criteria_met"]},
+      {siren:"190000003",classification:"outside",reasonCodes:["workforce_outside"]},
+      {siren:"190000005",classification:"uncertain",reasonCodes:["official_identity_unconfirmed"]},
+    ]);
+    expect(entries[0].feedEvidence).toEqual([{...bioEvidence, observedAt:"2026-12-09",siret:null}]);
+    expect(() => assertSourcingQualificationInput(run.id,"190000005")).toThrow("ne répond pas");
+  });
+
+  it("continues on Sirene after the immutable seed phase without double-counting a seeded company", () => {
+    const registry = seedRegistry();
+    company(registry,"190000002","03");
+    local(registry,"190000002");
+    company(registry,"190000006","03");
+    local(registry,"190000006");
+    registry.close();
+    writeBioFeed({"190000002":[bioEvidence]});
+    const input = {...request, request:{...request.request, targetCount:2, priorityFeeds:["agence_bio" as const]}};
+    const first = createSourcingRun(input);
+    expect(first).toMatchObject({state:"running",counts:{target:1,total:1}});
+    writeBioFeed({"190000002":[{...bioEvidence, claim:"Nouveau relevé"}], "190000005":[bioEvidence]});
+    const completed = advanceSourcingRun(first.id);
+    expect(completed).toMatchObject({state:"target_reached",counts:{target:2,total:2}});
+    const entries = getSourcingPage(first.id,{limit:10}).entries;
+    expect(entries.map((item) => item.siren)).toEqual(["190000002","190000006"]);
+    expect(entries[0].feedEvidence?.[0].claim).toBe(bioEvidence.claim);
+    expect(entries[1].feedEvidence).toBeUndefined();
+    expect(createSourcingRun(input)).toEqual(completed);
+  });
+
+  it("rejects a selected source without a territorial observation when coverage is unavailable", () => {
+    seedRegistry().close();
+    writeBioFeed({"190000005":[{...bioEvidence, territory:"972"}]});
+    expect(() => createSourcingRun({...request, request:{...request.request, priorityFeeds:["agence_bio"]}}))
+      .toThrow("Sources prioritaires non disponibles");
+    expect(listSourcingRuns().runs).toEqual([]);
+  });
+
   it("counts unique in-range legal units and retains surplus, outside and uncertain with evidence", () => {
     const registry = seedRegistry();
     company(registry, "100000001", "03");

@@ -2,6 +2,14 @@ import { z } from "zod";
 
 export const sourcingTerritories = ["971", "972", "973", "all"] as const;
 export const sourcingClassifications = ["target", "surplus", "outside", "uncertain", "existing"] as const;
+export const sourcingPublicFeeds = ["agence_bio", "hve", "decp", "alim_confiance", "ademe_syderep"] as const;
+export const sourcingPublicFeedLabels = {
+  agence_bio: "Agence Bio",
+  hve: "Haute valeur environnementale",
+  decp: "Marchés publics (DECP)",
+  alim_confiance: "Alim’confiance",
+  ademe_syderep: "ADEME (SYDEREP)",
+};
 export const sourcingRequestSchema = z.object({
   name: z.string().trim().min(1).max(140),
   territory: z.enum(sourcingTerritories),
@@ -12,6 +20,8 @@ export const sourcingRequestSchema = z.object({
   employeeMin: z.number().int().min(0).max(1_000_000).optional(),
   employeeMax: z.number().int().min(0).max(1_000_000).optional(),
   targetCount: z.number().int().min(1).max(10_000),
+  priorityFeeds: z.array(z.enum(sourcingPublicFeeds)).max(sourcingPublicFeeds.length)
+    .transform((values) => [...new Set(values)].sort()).optional(),
 }).strict().refine(
   ({ employeeMin, employeeMax }) => employeeMin === undefined || employeeMax === undefined || employeeMin <= employeeMax,
   { path: ["employeeMax"], message: "La borne maximale doit être supérieure ou égale à la borne minimale." },
@@ -33,9 +43,22 @@ export type CreateSourcingRun = z.output<typeof createSourcingRunSchema>;
 export type SourcingPage = z.output<typeof sourcingPageSchema>;
 export type SourcingClassification = typeof sourcingClassifications[number];
 export type SourcingTerritory = Exclude<typeof sourcingTerritories[number], "all">;
+export type SourcingPublicFeed = typeof sourcingPublicFeeds[number];
 export type SourcingReason = "criteria_met" | "target_quota_met" | "activity_missing"
   | "activity_outside" | "workforce_unknown" | "workforce_overlap" | "workforce_outside"
-  | "crm_existing_identity" | "crm_existing_name_commune" | "crm_existing_name_domain" | "crm_ambiguous_identity";
+  | "crm_existing_identity" | "crm_existing_name_commune" | "crm_existing_name_domain" | "crm_ambiguous_identity"
+  | "official_identity_unconfirmed";
+export type SourcingFeedEvidence = {
+  source: SourcingPublicFeed;
+  observedAt: string;
+  referenceDate: string | null;
+  category: string;
+  sourceType?: "discovery" | "trigger" | "context";
+  claim: string;
+  url: string;
+  territory: SourcingTerritory | null;
+  siret: string | null;
+};
 export type SourcingCrmMatch = {
   kind: "siren" | "name_commune" | "name_domain" | "ambiguous";
   companyId: string | null;
@@ -45,6 +68,7 @@ export type SourcingSource = {
   url: string;
   referenceDate: string | null;
   retrievedAt: string | null;
+  priority?: { selected: SourcingPublicFeed[]; observedAt: string; siretMatches: number; candidates: number };
 };
 export type SourcingRun = {
   id: string;
@@ -85,4 +109,5 @@ export type SourcingEntry = {
   sourceUrl: string;
   establishmentSourceUrl: string;
   referenceDate: string | null;
+  feedEvidence?: SourcingFeedEvidence[];
 };

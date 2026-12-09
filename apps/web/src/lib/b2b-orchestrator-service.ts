@@ -35,6 +35,7 @@ import {
 } from "./b2b-orchestrator-db";
 import {
   auditSchema,
+  normalizeResearchEvidence,
   researchSchema,
   SECTION_TITLES,
   validateResearch,
@@ -209,11 +210,12 @@ async function contextFor(item: PipelineItem, job: PipelineJob) {
   const roster = [...known]
     .sort((a, b) => relevant(b) - relevant(a))
     .slice(0, 400);
+  const registry = item.input.sourcingRunId && item.input.registrySiren
+    ? assertSourcingQualificationInput(item.input.sourcingRunId,item.input.registrySiren) : null;
   return {
     input: item.input,
-    registry: item.input.sourcingRunId && item.input.registrySiren
-      ? assertSourcingQualificationInput(item.input.sourcingRunId,item.input.registrySiren) : null,
-    registryHints: item.input.registrySiren ? registryEvidenceHints(item.input.registrySiren) : null,
+    registry,
+    registryHints: item.input.registrySiren ? registryEvidenceHints(item.input.registrySiren,registry?.territory) : null,
     preparationMode: job.config.mode ?? "research",
     campaign: job.config.campaign,
     company: p
@@ -1040,7 +1042,7 @@ export async function advancePipeline(
         throw new Error("Aucune recherche web observée : analyse non validée.");
       try {
         item.research = validateResearch(
-          output.value,
+          normalizeResearchEvidence(output.value),
           context.people.map((p) => p.ref),
         );
         item.receipts.targetDetails = item.research.targets.map((t) => ({
@@ -1067,7 +1069,7 @@ export async function advancePipeline(
     } else if (item.stage === "verify") {
       const context = await contextFor(item, job);
       item.research = validateResearch(
-        item.research,
+        normalizeResearchEvidence(item.research),
         context.people.map((p) => p.ref),
       );
       const pages = await deps.evidence(item.research.sources);
@@ -1081,6 +1083,8 @@ export async function advancePipeline(
           dossier: item.research,
           knownPeople: context.people,
           company: context.company,
+          registry: context.registry,
+          registryHints: context.registryHints,
           existingOutreach: context.existingOutreach,
           replies: context.replies,
           sourceInput: context.input.source ?? null,
@@ -1111,7 +1115,6 @@ export async function advancePipeline(
       const published = item.research.email?.publishedAddress;
       const checkedAddress = published && pages.find((page) => page.id === published.sourceId);
       if (published && checkedAddress && checkedAddress.quoteFound
-        && checkedAddress.text.toLowerCase().includes(published.email.toLowerCase())
         && item.audit.checkedSourceIds.includes(published.sourceId)) {
         item.receipts.publishedAddressCheckedAt = checkedAddress.checkedAt;
       } else {

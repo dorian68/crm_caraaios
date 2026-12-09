@@ -23,13 +23,17 @@ export async function PATCH(request: NextRequest, c: Context) {
   const invalid = validateProspectCrmMutation(request);
   if (invalid) return invalid;
   const input = z
-    .object({ action: z.enum(["pause", "resume", "cancel", "retry"]) })
+    .object({
+      action: z.enum(["pause", "resume", "cancel", "retry"]),
+      evidenceRetryIds: z.array(z.string().uuid()).min(1).max(100).optional(),
+    })
     .strict()
+    .refine((value) => value.action === "retry" || !value.evidenceRetryIds)
     .safeParse(await request.json().catch(() => null));
   if (!input.success)
     return NextResponse.json({ error: "Action invalide." }, { status: 422 });
   try {
-    const job = controlPipelineJob((await c.params).id, input.data.action);
+    const job = controlPipelineJob((await c.params).id, input.data.action,input.data.evidenceRetryIds);
     if (["resume", "retry"].includes(input.data.action)) startPipelineWorker(request.nextUrl.origin);
     return NextResponse.json({ job });
   } catch (e) {

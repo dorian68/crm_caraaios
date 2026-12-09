@@ -458,6 +458,38 @@ export function validateResearch(
     );
   return r;
 }
+/** Preserve precision: a month or year is context, never a made-up publication day. */
+export function normalizeResearchEvidence(value: unknown): Research {
+  const research = researchSchema.parse(value);
+  const preciseDate = (value: string | null) => {
+    const date = value?.trim() || null;
+    return date && /^\d{4}(?:-(?:0[1-9]|1[0-2]))?$/.test(date) ? null : date;
+  };
+  for (const source of research.sources) {
+    source.publishedAt = preciseDate(source.publishedAt);
+    if (wordCount(source.quote) <= 25) continue;
+    const words = source.quote.split(/\s+/);
+    const proof = research.email?.publishedAddress;
+    const addressIndex = proof?.sourceId === source.id
+      ? words.findIndex((word) => word.toLowerCase().includes(proof.email.toLowerCase())) : -1;
+    const offset = addressIndex < 0 ? 0 : Math.max(0,addressIndex-9);
+    const excerpt: string[] = [];
+    for (const word of words.slice(offset)) {
+      if (wordCount([...excerpt,word].join(" ")) > 25) break;
+      excerpt.push(word);
+    }
+    if (excerpt.length) source.quote = excerpt.join(" ");
+  }
+  for (const signal of research.signals) signal.eventDate = preciseDate(signal.eventDate);
+  return research;
+}
+
+export const researchEvidenceFormatErrors = [
+  "Date de publication invalide ou future.",
+  "Date de signal invalide.",
+  "Un extrait de source dépasse 25 mots.",
+] as const;
+
 function validDate(value: string) {
   return (
     /^\d{4}-\d{2}-\d{2}$/.test(value) &&

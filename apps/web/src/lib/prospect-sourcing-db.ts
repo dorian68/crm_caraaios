@@ -30,6 +30,12 @@ export function sourcingDb() {
       );
       CREATE INDEX IF NOT EXISTS prospect_sourcing_class_idx
         ON prospect_sourcing_entries(run_id, classification, siren);
+      CREATE TABLE IF NOT EXISTS prospect_sourcing_seed_evidence (
+        run_id TEXT NOT NULL REFERENCES prospect_sourcing_runs(id),
+        siren TEXT NOT NULL,
+        evidence_json TEXT NOT NULL,
+        PRIMARY KEY(run_id, siren)
+      );
     `);
     const columns = db.prepare("PRAGMA table_info(prospect_sourcing_runs)").all();
     if (!columns.some((column) => column.name === "background_error"))

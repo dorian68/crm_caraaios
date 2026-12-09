@@ -281,6 +281,23 @@ export function listEmailReviewCardsForAccount(prospectId: string) {
   return sources(undefined, prospectId).map(cardFromRow);
 }
 
+export function listSignedEmailPreparationsForBatch(batchId: string) {
+  const rows = emailReviewDatabase().prepare(`SELECT review_key,prospect_id
+    FROM prospect_factory_email_batch_preparations WHERE batch_id=?`).all(batchId) as Row[];
+  const cards = new Map<string, EmailReviewCard>();
+  for (const row of rows) {
+    const key = text(row.review_key), prospectId = text(row.prospect_id);
+    const record = sources(key)[0];
+    if (!record) continue;
+    const card = cardFromRow(record);
+    if (card.prospectId !== prospectId || card.blockers.length || !card.signatureHtml?.trim() || !card.signatureText?.trim()
+      || !card.preparationBatchIds?.includes(batchId) || !["ready", "review"].includes(card.state)) continue;
+    const previous = cards.get(prospectId);
+    if (!previous || card.updatedAt > previous.updatedAt) cards.set(prospectId, card);
+  }
+  return cards;
+}
+
 export function recordEmailReviewPreparation(
   key: string, expectedRevision: string, preparation: EmailReviewPreparation,
   signature: {html: string; text: string},

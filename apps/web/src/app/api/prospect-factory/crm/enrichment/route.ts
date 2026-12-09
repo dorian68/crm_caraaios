@@ -8,6 +8,7 @@ import {
   hasPendingPipelineWork,
   listPipelineJobs,
   PipelineError,
+  withLiveMatchingPreparations,
 } from "@/lib/b2b-orchestrator-db";
 import { createPipelineJobSchema } from "@/lib/b2b-orchestrator-contract";
 import { pipelineSettings } from "@/lib/b2b-orchestrator-service";
@@ -20,7 +21,7 @@ export async function GET(request: NextRequest) {
   if (hasPendingPipelineWork()) startPipelineWorker(request.nextUrl.origin);
   return NextResponse.json(
     {
-      jobs: listPipelineJobs().map((job) => ({
+      jobs: listPipelineJobs().map(withLiveMatchingPreparations).map((job) => ({
         ...job,
         items: job.items.map((item) => ({ ...item, research: null })),
       })),

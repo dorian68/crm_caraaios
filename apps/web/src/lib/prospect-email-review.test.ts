@@ -5,7 +5,7 @@ import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import * as crm from "./prospect-factory-crm-db";
-import { emailReviewDatabase, findEmailDelivery, getEmailReviewCard, listEmailReviewCards, reserveEmailDelivery, resolveEmailDelivery, updateEmailReview } from "./prospect-email-review-db";
+import { emailReviewDatabase, findEmailDelivery, getEmailReviewCard, listEmailReviewCards, listSignedEmailPreparationsForBatch, recordEmailReviewPreparation, reserveEmailDelivery, resolveEmailDelivery, updateEmailReview } from "./prospect-email-review-db";
 import { beginGmailConnection, decryptGmailToken, encryptGmailToken, finishGmailConnection, GMAIL_SETTINGS_SCOPE, GMAIL_SEND_SCOPE, gmailConnectionStatus, gmailRawMessage, syncGmailSignature, verifyGmailState } from "./prospect-gmail";
 import { cleanGmailSignature } from "./prospect-email-signature";
 import { sendReviewedEmail } from "./prospect-email-review-service";
@@ -57,6 +57,24 @@ function request(key: string, body: unknown, method="POST", authorized=true) {
   return new NextRequest(`http://localhost/api/prospect-factory/crm/email-review/${encodeURIComponent(key)}`,{method,headers:{"Content-Type":"application/json",...(authorized ? {"x-admin-token":"email-review-test-token"} : {})},body:JSON.stringify(body)});
 }
 describe("email review queue and delivery",() => {
+  it("lists a manual signed preparation in its batch only while it matches the current draft", () => {
+    const { card, company } = fixture();
+    const batchId = randomUUID();
+    const reviewed = updateEmailReview(card.id, card.revision, "review");
+    const prepared = recordEmailReviewPreparation(reviewed.id, reviewed.revision, {
+      batchId, checkedAt: "2026-12-09T14:00:00Z", senderEmail: "dorian@example.test",
+      signal: { fact: "Publication d’un nouveau service", url: "https://example.test/services", publishedAt: null },
+      address: { url: "https://example.test/contact", observedAt: null },
+    }, { html: "<div>Dorian</div>", text: "Dorian" });
+    expect(listSignedEmailPreparationsForBatch(batchId).get(company.id)?.id).toBe(card.id);
+    expect(listSignedEmailPreparationsForBatch(randomUUID()).size).toBe(0);
+    updateEmailReview(prepared.id, prepared.revision, "review", {
+      subject: prepared.subject, recipientEmail: prepared.recipientEmail,
+      body: "Bonjour Alice,\n\nQuand le bilan est-il partagé ?\n\nDorian", reviewNote: prepared.reviewNote,
+    });
+    expect(listSignedEmailPreparationsForBatch(batchId).size).toBe(0);
+  });
+
   it("restores a selection without sending, changing its content or touching unselected messages",async()=>{
     const first=fixture();const second=fixture("thomas@example.test");const other=fixture("camille@example.test");
     const review=[first,second,other].map(({card})=>updateEmailReview(card.id,card.revision,"review"));

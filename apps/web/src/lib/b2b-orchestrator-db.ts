@@ -1,6 +1,7 @@
 import "server-only";
 import { createHash, randomUUID } from "node:crypto";
 import { getProspect, getProspectByFrenchIdentity, getProspectCrmDatabase } from "./prospect-factory-crm-db";
+import { listSignedEmailPreparationsForBatch } from "./prospect-email-review-db";
 import { assertSourcingQualificationInput } from "./prospect-sourcing-service";
 import { sourcingIdentityIndex } from "./prospect-sourcing-identity";
 import {
@@ -80,6 +81,17 @@ export function listPipelineJobs() {
       )
       .all() as Row[]
   ).map((r) => getPipelineJob(String(r.id))!);
+}
+
+export function withLiveMatchingPreparations(job: PipelineJob): PipelineJob {
+  const cards = listSignedEmailPreparationsForBatch(job.id);
+  return { ...job, items: job.items.map((item) => {
+    const matching = item.prospectId ? cards.get(item.prospectId) : undefined;
+    return { ...item, receipts: {
+      ...item.receipts, matchingPrepared: Boolean(matching),
+      ...(matching ? { matchingCardId: matching.id } : {}),
+    } };
+  }) };
 }
 export function hasPendingPipelineWork() {
   return Boolean(

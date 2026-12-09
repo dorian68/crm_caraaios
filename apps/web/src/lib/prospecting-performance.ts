@@ -12,7 +12,7 @@ import {
 
 const freshnessWindowMs = 48 * 60 * 60 * 1000;
 const waveTwoCampaign = "guadeloupe-vague-2";
-const waveTwoReviewMarker = "Révision Guadeloupe · vague 2 · Brouillon signé préparé";
+const waveTwoReviewMarker = "Révision Guadeloupe · vague 2 · ";
 const unassignedCampaign = { id: "crm-envois-confirmes", label: "Départs CRM hors campagne attribuée" };
 const gmailIdPattern = /^[a-f\d]{12,24}$/i;
 const returnKinds: Readonly<Record<string, string>> = {

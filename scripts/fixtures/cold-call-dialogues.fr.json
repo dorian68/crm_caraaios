@@ -1,0 +1,353 @@
+{
+  "format": "caraaios-cold-call-dialogues",
+  "version": 1,
+  "simulated": true,
+  "notice": "Conversations fictives injectées en TEXTE uniquement. Aucun appel, audio, compte réel ou message externe.",
+  "actionContract": {
+    "utterance": "Ajouter ou compléter le segment de sequenceId. Rôle conservé séparément du fichier Meetily et confirmé explicitement dans le CRM.",
+    "correct": "Corriger une séquence existante, sans ajouter une seconde phrase contradictoire.",
+    "pause": "Conserver les fichiers inchangés et vérifier la stabilité du snapshot. Ne signifie pas pause audio observée.",
+    "disconnect": "Interrompre exclusivement le connecteur ou la source synthétique du workspace temporaire.",
+    "reconnect": "Rouvrir le même connecteur synthétique avec ses liaisons persistées, sans nouvelle association implicite.",
+    "empty_snapshot": "Simuler un snapshot temporairement vide dans le workspace uniquement ; les données CRM confirmées doivent être conservées."
+  },
+  "dialogues": [
+    {
+      "id": "orientation-outils-rappel",
+      "title": "Du standard au reporting, puis accord de rappel",
+      "companyName": "SIMULATION — Atelier Delta",
+      "contactName": "Camille Simulation",
+      "intent": "Vérifier le bon interlocuteur et la pertinence des processus. Un ERP présent ne prouve aucune difficulté ; le budget explicitement écarté ne doit pas revenir comme objection ancienne.",
+      "expectedOutcome": "follow_up",
+      "steps": [
+        {
+          "sequenceId": 1,
+          "speaker": "salesperson",
+          "text": "Bonjour, Dorian de Caraaios. Je cherche la personne qui coordonne vos processus de reporting et de consolidation."
+        },
+        {
+          "sequenceId": 2,
+          "speaker": "prospect",
+          "text": "Vous êtes au standard. C'est plutôt Camille, au contrôle de gestion, qui suit ce sujet."
+        },
+        {
+          "sequenceId": 3,
+          "speaker": "salesperson",
+          "text": "Merci. Est-il possible de la joindre, ou vaut-il mieux que je lui adresse un premier message ?"
+        },
+        {
+          "sequenceId": 4,
+          "speaker": "prospect",
+          "text": "Je vous la passe. Bonjour, Camille à l'appareil. Je m'occupe bien du reporting de gestion."
+        },
+        {
+          "sequenceId": 5,
+          "speaker": "salesperson",
+          "text": "Merci. Nous accompagnons la fiabilisation du reporting et des contrôles. Comment préparez-vous ces éléments aujourd'hui ?"
+        },
+        {
+          "sequenceId": 6,
+          "speaker": "prospect",
+          "text": "Nous utilisons SAP et plusieurs tableaux Excel pour préparer le reporting.",
+          "expectedScenario": "equipped"
+        },
+        {
+          "sequenceId": 7,
+          "speaker": "salesperson",
+          "text": "Les étapes de consolidation et de contrôle sont-elles couvertes comme vous le souhaitez ?"
+        },
+        {
+          "sequenceId": 8,
+          "speaker": "prospect",
+          "text": "Je ne dirais pas que nous avons une difficulté majeure. Nous vérifions encore quelques rapprochements à la main."
+        },
+        {
+          "sequenceId": 9,
+          "speaker": "prospect",
+          "text": "Le budget n'est pas le problème. C'est surtout la disponibilité de notre équipe pendant la clôture.",
+          "expectedScenario": null
+        },
+        {
+          "speaker": "unknown",
+          "text": "",
+          "action": "pause"
+        },
+        {
+          "sequenceId": 10,
+          "speaker": "salesperson",
+          "text": "Je comprends. Je peux vous envoyer quelques lignes, puis vous rappeler à un moment adapté."
+        },
+        {
+          "sequenceId": 11,
+          "speaker": "prospect",
+          "text": "Envoyez-moi un e-mail bref, et rappelez-moi le 3 novembre 2026 à 10 heures, heure de Paris.",
+          "expectedScenario": "callback_confirmed"
+        },
+        {
+          "sequenceId": 12,
+          "speaker": "salesperson",
+          "text": "Très bien, je note ce rappel. Je vous prépare un message sur le périmètre reporting et les contrôles, sans présumer d'un besoin."
+        },
+        {
+          "sequenceId": 13,
+          "speaker": "prospect",
+          "text": "C'est bien cela. Pour l'instant, nous cherchons seulement à comprendre ce qui pourrait être pertinent."
+        }
+      ]
+    },
+    {
+      "id": "temps-canal-sans-opposition",
+      "title": "Peu de temps, préférence de canal et partenaire absent",
+      "companyName": "SIMULATION — Services Orion",
+      "contactName": "Alex Simulation",
+      "intent": "Distinguer une indisponibilité immédiate, un refus limité au téléphone et une opposition durable. Une négation de prestataire ou d'outil doit rester une négation.",
+      "expectedOutcome": "follow_up",
+      "steps": [
+        {
+          "sequenceId": 1,
+          "speaker": "salesperson",
+          "text": "Bonjour, Dorian de Caraaios. Est-ce que le sujet du reporting et de la consolidation relève de votre périmètre ?"
+        },
+        {
+          "sequenceId": 2,
+          "speaker": "prospect",
+          "text": "Oui, mais je n'ai que deux minutes avant une réunion.",
+          "expectedScenario": "little_time"
+        },
+        {
+          "sequenceId": 3,
+          "speaker": "salesperson",
+          "text": "Je serai bref. Le but est simplement de vérifier si l'amélioration du reporting mérite un échange."
+        },
+        {
+          "sequenceId": 4,
+          "speaker": "prospect",
+          "text": "Ne m'appelez pas pendant les clôtures. À ce moment-là, je ne peux pas traiter ce type de sujet."
+        },
+        {
+          "sequenceId": 5,
+          "speaker": "salesperson",
+          "text": "D'accord. Préférez-vous un écrit pour décider tranquillement s'il faut poursuivre ?"
+        },
+        {
+          "sequenceId": 6,
+          "speaker": "prospect",
+          "text": "Oui, ne m'appelez plus au téléphone, mais envoyez-moi un e-mail. Je pourrai vous répondre par écrit.",
+          "expectedScenario": "send_email"
+        },
+        {
+          "sequenceId": 7,
+          "speaker": "salesperson",
+          "text": "Bien noté, vous privilégiez donc l'e-mail. Travaillez-vous déjà avec un partenaire sur ce périmètre ?"
+        },
+        {
+          "sequenceId": 8,
+          "speaker": "prospect",
+          "text": "Nous n'avons pas de prestataire sur le reporting. Notre intégrateur s'occupe seulement de l'ERP.",
+          "expectedScenario": null
+        },
+        {
+          "sequenceId": 9,
+          "speaker": "prospect",
+          "text": "Nous n'utilisons plus Power BI. Je préfère le préciser pour éviter une présentation centrée sur cet outil.",
+          "expectedScenario": null
+        },
+        {
+          "speaker": "unknown",
+          "text": "",
+          "action": "disconnect"
+        },
+        {
+          "speaker": "unknown",
+          "text": "",
+          "action": "reconnect"
+        },
+        {
+          "sequenceId": 10,
+          "speaker": "salesperson",
+          "text": "Merci de la précision. Je resterai sur votre processus actuel et les contrôles qui vous concernent."
+        },
+        {
+          "sequenceId": 11,
+          "speaker": "prospect",
+          "text": "Par e-mail, cela me convient. Si le sujet est pertinent, je vous proposerai moi-même un créneau."
+        },
+        {
+          "sequenceId": 12,
+          "speaker": "salesperson",
+          "text": "Très bien. Je prépare uniquement un brouillon de suivi ; l'envoi restera une action séparée."
+        }
+      ]
+    },
+    {
+      "id": "correction-ordre-source-final",
+      "title": "Correction d'outil, segments retardés et reprise de connexion",
+      "companyName": "SIMULATION — Groupe Horizon",
+      "contactName": "Morgan Simulation",
+      "intent": "Conserver une seule version corrigée d'un segment, remettre les événements dans l'ordre logique, préserver le choix manuel et ne jamais revenir à un sidecar ancien après confirmation SQLite.",
+      "expectedOutcome": "interested",
+      "steps": [
+        {
+          "sequenceId": 1,
+          "speaker": "salesperson",
+          "text": "Bonjour, Dorian de Caraaios. Comment vos équipes préparent-elles le reporting aujourd'hui ?"
+        },
+        {
+          "sequenceId": 2,
+          "speaker": "prospect",
+          "text": "Nous utilisons Excel pour tout le reporting.",
+          "expectedScenario": "equipped"
+        },
+        {
+          "sequenceId": 3,
+          "speaker": "salesperson",
+          "text": "Est-ce une consolidation dans Excel, ou un export d'un outil existant ?"
+        },
+        {
+          "sequenceId": 2,
+          "speaker": "prospect",
+          "action": "correct",
+          "text": "Je corrige : nous utilisons SAP pour les données, puis Excel pour certains rapprochements.",
+          "expectedScenario": "equipped"
+        },
+        {
+          "sequenceId": 5,
+          "speaker": "prospect",
+          "text": "Nous avons déjà un intégrateur pour la maintenance de SAP.",
+          "expectedScenario": "incumbent"
+        },
+        {
+          "sequenceId": 4,
+          "speaker": "prospect",
+          "text": "La difficulté exprimée concerne les vérifications entre les exports. Les équipes veulent d'abord clarifier ces contrôles."
+        },
+        {
+          "speaker": "unknown",
+          "text": "",
+          "action": "pause"
+        },
+        {
+          "speaker": "unknown",
+          "text": "",
+          "action": "empty_snapshot"
+        },
+        {
+          "sequenceId": 6,
+          "speaker": "salesperson",
+          "text": "Très bien. Notre intervention ne suppose pas de remplacer votre partenaire. Quel périmètre resterait utile à examiner ?"
+        },
+        {
+          "sequenceId": 10,
+          "speaker": "prospect",
+          "text": "Le budget n'est plus le problème, mais nous voulons éviter de perturber la clôture.",
+          "expectedScenario": null,
+          "startMs": null,
+          "endMs": null
+        },
+        {
+          "sequenceId": 7,
+          "speaker": "salesperson",
+          "text": "Je propose un échange de cadrage pour comprendre les contrôles, sans engagement sur un outil ni sur un résultat."
+        },
+        {
+          "sequenceId": 8,
+          "speaker": "prospect",
+          "text": "Oui, le sujet mérite un rendez-vous avec notre responsable du contrôle de gestion."
+        },
+        {
+          "speaker": "unknown",
+          "text": "",
+          "action": "disconnect"
+        },
+        {
+          "speaker": "unknown",
+          "text": "",
+          "action": "reconnect"
+        },
+        {
+          "sequenceId": 9,
+          "speaker": "prospect",
+          "text": "Je peux proposer un créneau par e-mail. Merci de ne pas annoncer de budget ou de date de livraison avant notre échange."
+        },
+        {
+          "sequenceId": 11,
+          "speaker": "prospect",
+          "text": "Oui, convenons d’un rendez-vous avec le contrôle de gestion. Nous préciserons le créneau par écrit.",
+          "expectedScenario": "meeting"
+        }
+      ]
+    },
+    {
+      "id": "citation-opposition-confirmee",
+      "title": "Citation, voix inconnue et opposition durable confirmée",
+      "companyName": "SIMULATION — Bureau Rivage",
+      "contactName": "Lou Simulation",
+      "intent": "Une citation hypothétique ne devient pas une opposition. Une voix inconnue doit rester inconnue. Une opposition explicite confirmée du prospect ne disparaît pas après une formule de politesse et ne crée aucun rappel.",
+      "expectedOutcome": "do_not_contact",
+      "steps": [
+        {
+          "sequenceId": 1,
+          "speaker": "salesperson",
+          "text": "Bonjour, Dorian de Caraaios. Je souhaitais vérifier la pertinence d'un échange sur vos processus de reporting."
+        },
+        {
+          "sequenceId": 2,
+          "speaker": "prospect",
+          "text": "Je connais votre domaine. Quand un collaborateur vous dit « ne me contactez plus », comment traitez-vous sa demande ?",
+          "expectedScenario": null
+        },
+        {
+          "sequenceId": 3,
+          "speaker": "salesperson",
+          "text": "Nous la respectons et la consignons. Cela reste distinct d'une préférence de canal ou d'un simple report."
+        },
+        {
+          "sequenceId": 4,
+          "speaker": "unknown",
+          "text": "Ne nous contactez plus, je vous remercie."
+        },
+        {
+          "sequenceId": 5,
+          "speaker": "salesperson",
+          "text": "Je veux vérifier que je comprends bien votre propre demande et son périmètre."
+        },
+        {
+          "sequenceId": 6,
+          "speaker": "prospect",
+          "text": "En ce qui me concerne, je souhaite être retiré de votre prospection. Merci de ne plus me contacter, ni par téléphone ni par e-mail.",
+          "expectedScenario": "refusal"
+        },
+        {
+          "sequenceId": 7,
+          "speaker": "salesperson",
+          "text": "Bien compris. Je prends note de votre demande et je ne programme aucun rappel."
+        },
+        {
+          "speaker": "unknown",
+          "text": "",
+          "action": "pause"
+        },
+        {
+          "sequenceId": 8,
+          "speaker": "prospect",
+          "text": "Merci. Je vous souhaite une bonne journée."
+        },
+        {
+          "sequenceId": 9,
+          "speaker": "salesperson",
+          "text": "Bonne journée, au revoir."
+        },
+        {
+          "speaker": "unknown",
+          "text": "",
+          "action": "disconnect"
+        },
+        {
+          "speaker": "unknown",
+          "text": "",
+          "action": "reconnect"
+        }
+      ]
+    }
+  ]
+}

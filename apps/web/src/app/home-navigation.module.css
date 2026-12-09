@@ -1,0 +1,26 @@
+.navigation { gap: 12px; }
+.crmLink { min-height: 38px; padding: 0 14px; display: inline-flex; align-items: center; justify-content: center; gap: 7px; border: 1px solid #3657c8; border-radius: 9px; color: #fff; background: #3657c8; font-size: .78rem; font-weight: 750; text-decoration: none; white-space: nowrap; }
+.crmLink:hover { background: #2946ad; }
+.crmLink:focus-visible, .more summary:focus-visible, .menu a:focus-visible { outline: 3px solid #a7b9f4; outline-offset: 3px; }
+.more { position: relative; z-index: 120; }
+.more summary { min-height: 38px; display: flex; align-items: center; gap: 6px; padding: 0 9px; list-style: none; color: #4e5f7a; font-size: .76rem; font-weight: 650; cursor: pointer; white-space: nowrap; }
+.more summary::-webkit-details-marker { display: none; }
+.more[open] summary > svg { transform: rotate(180deg); }
+.menu { position: absolute; top: calc(100% + 9px); right: 0; width: 285px; padding: 7px; border: 1px solid #dbe2ed; border-radius: 13px; background: #fff; box-shadow: 0 12px 34px #17243d24; }
+.menu a { display: flex; align-items: center; gap: 10px; min-height: 58px; padding: 10px; border-radius: 8px; color: #263755; font-size: .8rem; font-weight: 750; text-decoration: none; }
+.menu a:hover { background: #f0f4ff; }
+.menu a > svg { color: #5570c7; }
+.menu small { display: block; margin-top: 3px; color: #718098; font-size: .68rem; font-weight: 500; }
+.menu p { margin: 5px 0 0; padding: 12px 10px 7px; display: flex; align-items: flex-start; gap: 9px; border-top: 1px solid #e8ecf3; color: #68758b; font-size: .66rem; line-height: 1.5; }
+.menu p > svg { flex-shrink: 0; margin-top: 2px; }
+@media (max-width: 780px) {
+  .header { gap: 8px; }
+  .header :global(.brand-copy strong) { max-width: 125px; font-size: .8rem; }
+  nav.navigation { display: flex; justify-content: flex-end; gap: 7px; }
+  .navigation > span { display: none; }
+  .crmLink { min-height: 36px; padding: 0 10px; font-size: .72rem; }
+  .more summary { width: 30px; min-height: 36px; padding: 0; justify-content: center; border: 1px solid #dbe2ed; border-radius: 8px; font-size: .7rem; }
+  .more summary > span { display: none; }
+  .menu { width: min(285px, calc(100vw - 28px)); }
+}
+@media print { .navigation { display: none; } }

@@ -1,0 +1,34 @@
+{
+  "name": "guad-entreprises",
+  "private": true,
+  "version": "0.1.0",
+  "workspaces": [
+    "apps/web"
+  ],
+  "scripts": {
+    "dev": "npm --workspace apps/web run dev",
+    "dev:local": "npm --workspace apps/web run dev:local --",
+    "start": "npm --workspace apps/web run start",
+    "start:preview": "npm --workspace apps/web run start:preview",
+    "build": "npm --workspace apps/web run build",
+    "lint": "npm --workspace apps/web run lint",
+    "typecheck": "npm --workspace apps/web run typecheck",
+    "test": "npm --workspace apps/web run test",
+    "test:prospects": "npm --workspace apps/web exec -- vitest run src/lib/prospect-factory-crm-db.test.ts src/lib/prospect-strategy.test.ts src/lib/prospect-email-review.test.ts src/lib/prospect-email-message.test.ts src/lib/prospect-email-schedule.test.ts src/lib/b2b-orchestrator.test.ts src/lib/b2b-orchestrator-http.test.ts src/lib/b2b-orchestrator.smoke.test.ts src/lib/prospect-sourcing-service.test.ts src/app/api/prospect-factory/crm/prospect-crm-detail-routes.test.ts",
+    "test:e2e": "npm --workspace apps/web run test:e2e",
+    "prospects:quality": "python scripts/build_prospect_factory_quality.py",
+    "prospects:serving:gold": "python scripts/build_prospect_factory_serving.py --scope gold",
+    "prospects:serving:all": "python scripts/build_prospect_factory_serving.py --scope all",
+    "prospects:serving:browse": "python scripts/build_prospect_factory_serving.py --scope browse",
+    "prospects:facets": "python scripts/build_prospect_factory_facets.py",
+    "test:prospects:data": "npm --workspace apps/web exec -- vitest run src/lib/prospect-factory-db.test.ts src/lib/prospect-factory-crm-db.test.ts src/lib/prospect-strategy.test.ts src/lib/prospect-email-review.test.ts src/app/api/prospect-factory/prospect-factory-auth.test.ts src/app/api/prospect-factory/crm/prospect-crm-detail-routes.test.ts"
+  },
+  "overrides": {
+    "postcss": "8.5.25",
+    "sharp": "0.35.3",
+    "next": {
+      "postcss": "8.5.25",
+      "sharp": "0.35.3"
+    }
+  }
+}

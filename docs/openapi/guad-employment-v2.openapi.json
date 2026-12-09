@@ -1,0 +1,556 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "GUAD Employment API",
+    "version": "2.6.0",
+    "description": "Contrat versionné du vertical slice CV vers marché des entreprises guadeloupéennes. Les sorties restent des brouillons et les scores ne sont pas des probabilités d'embauche. Le mode signed_assertion vérifie une identité courte RS256/EdDSA ; le workspace anonyme est conservé uniquement pour la compatibilité et le preview."
+  },
+  "servers": [{ "url": "/", "description": "Même origine GUAD" }],
+  "tags": [
+    { "name": "Profiles" },
+    { "name": "Matching" },
+    { "name": "Evidence" },
+    { "name": "Artifacts" },
+    { "name": "Privacy" },
+    { "name": "CvBoost" },
+    { "name": "Applications" },
+    { "name": "Account" },
+    { "name": "Billing" }
+  ],
+  "security": [{ "employmentIdentity": [] }, { "workspaceCookie": [] }],
+  "paths": {
+    "/api/v2/employment/profiles": {
+      "get": {
+        "operationId": "listCandidateProfiles",
+        "tags": ["Profiles", "Privacy"],
+        "description": "Liste les profils CV actifs du scope privé courant afin de piloter leur export ou leur suppression.",
+        "responses": {
+          "200": {
+            "description": "Résumés des profils privés actifs",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["profiles"],
+                  "properties": {
+                    "profiles": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": ["id", "confirmationStatus", "primaryRole", "updatedAt", "retentionDeadline"],
+                        "properties": {
+                          "id": { "type": "string" },
+                          "confirmationStatus": { "type": "string", "enum": ["draft", "awaiting_confirmation", "confirmed", "expired", "deleted"] },
+                          "primaryRole": { "type": "string" },
+                          "updatedAt": { "type": "string", "format": "date-time" },
+                          "retentionDeadline": { "type": "string", "format": "date-time" }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v2/employment/profiles/import": {
+      "post": {
+        "operationId": "importCandidateProfile",
+        "tags": ["Profiles"],
+        "parameters": [{ "$ref": "#/components/parameters/IdempotencyKey" }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "oneOf": [{ "required": ["file"] }, { "required": ["text"] }],
+                "properties": {
+                  "file": { "type": "string", "format": "binary" },
+                  "text": { "type": "string", "minLength": 40, "maxLength": 50000 },
+                  "retainDocument": { "type": "boolean", "default": false, "description": "Consentement explicite à conserver le document source chiffré pendant 30 jours." }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": { "description": "Profil minimisé en attente de confirmation", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ProfileImportResponse" } } } },
+          "422": { "$ref": "#/components/responses/EmploymentError" },
+          "503": { "$ref": "#/components/responses/EmploymentError" }
+        }
+      }
+    },
+    "/api/v2/employment/profiles/{profileId}": {
+      "parameters": [{ "$ref": "#/components/parameters/ProfileId" }],
+      "get": {
+        "operationId": "getCandidateProfile",
+        "tags": ["Profiles"],
+        "responses": { "200": { "description": "Profil", "content": { "application/json": { "schema": { "type": "object", "required": ["profile"], "properties": { "profile": { "$ref": "#/components/schemas/CandidateProfile" } } } } } }, "404": { "$ref": "#/components/responses/EmploymentError" } }
+      },
+      "patch": {
+        "operationId": "updateCandidateProfile",
+        "tags": ["Profiles"],
+        "parameters": [{ "$ref": "#/components/parameters/IdempotencyKey" }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ProfilePatch" } } } },
+        "responses": { "200": { "description": "Nouvelle version du profil", "content": { "application/json": { "schema": { "type": "object", "properties": { "profile": { "$ref": "#/components/schemas/CandidateProfile" }, "replayed": { "type": "boolean" } } } } } }, "409": { "$ref": "#/components/responses/EmploymentError" }, "422": { "$ref": "#/components/responses/EmploymentError" } }
+      },
+      "delete": {
+        "operationId": "deleteCandidateData",
+        "tags": ["Privacy"],
+        "parameters": [{ "$ref": "#/components/parameters/IdempotencyKey" }],
+        "responses": { "200": { "description": "Suppression en cascade confirmée", "content": { "application/json": { "schema": { "type": "object", "required": ["deleted", "profileId"], "properties": { "deleted": { "const": true }, "profileId": { "type": "string" }, "replayed": { "type": "boolean" } } } } } }, "404": { "$ref": "#/components/responses/EmploymentError" } }
+      }
+    },
+    "/api/v2/employment/profiles/{profileId}/confirm": {
+      "parameters": [{ "$ref": "#/components/parameters/ProfileId" }],
+      "post": {
+        "operationId": "confirmCandidateProfile",
+        "tags": ["Profiles"],
+        "parameters": [{ "$ref": "#/components/parameters/IdempotencyKey" }],
+        "requestBody": { "required": false, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ProfileConfirmation" } } } },
+        "responses": { "201": { "description": "Profil confirmé et ProductSpec immuable", "content": { "application/json": { "schema": { "type": "object", "required": ["profile", "productSpec"], "properties": { "profile": { "$ref": "#/components/schemas/CandidateProfile" }, "productSpec": { "$ref": "#/components/schemas/ProductSpec" }, "nextStep": { "const": "create_match_run" }, "replayed": { "type": "boolean" } } } } } }, "409": { "$ref": "#/components/responses/EmploymentError" }, "422": { "$ref": "#/components/responses/EmploymentError" } }
+      }
+    },
+    "/api/v2/employment/profiles/{profileId}/document": {
+      "parameters": [{ "$ref": "#/components/parameters/ProfileId" }],
+      "get": {
+        "operationId": "exportCandidateSourceDocument",
+        "tags": ["Privacy"],
+        "description": "Télécharge le document source uniquement si sa conservation chiffrée a été explicitement consentie. Aucun lien public ni URL objet directe n’est émis.",
+        "responses": {
+          "200": {
+            "description": "Document source déchiffré dans le scope privé courant et forcé en téléchargement",
+            "headers": {
+              "Content-Disposition": { "schema": { "type": "string" } },
+              "X-GUAD-Document-Hash": { "schema": { "type": "string", "pattern": "^[a-f0-9]{64}$" } }
+            },
+            "content": { "application/octet-stream": { "schema": { "type": "string", "format": "binary" } } }
+          },
+          "404": { "$ref": "#/components/responses/EmploymentError" },
+          "503": { "$ref": "#/components/responses/EmploymentError" }
+        }
+      }
+    },
+    "/api/v2/employment/specs": {
+      "post": {
+        "operationId": "createProductSpec",
+        "tags": ["Matching"],
+        "parameters": [{ "$ref": "#/components/parameters/IdempotencyKey" }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ProductSpecInput" } } } },
+        "responses": { "201": { "description": "ProductSpec créé", "content": { "application/json": { "schema": { "type": "object", "properties": { "productSpec": { "$ref": "#/components/schemas/ProductSpec" }, "replayed": { "type": "boolean" } } } } } }, "409": { "$ref": "#/components/responses/EmploymentError" }, "422": { "$ref": "#/components/responses/EmploymentError" } }
+      }
+    },
+    "/api/v2/employment/runs": {
+      "post": {
+        "operationId": "createMatchRun",
+        "tags": ["Matching"],
+        "parameters": [{ "$ref": "#/components/parameters/RequiredIdempotencyKey" }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "additionalProperties": false, "required": ["productSpecId"], "properties": { "productSpecId": { "type": "string", "maxLength": 160 } } } } } },
+        "responses": { "201": { "description": "Run exécuté ou persisté", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RunResponse" } } } }, "200": { "description": "Rejeu idempotent", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RunResponse" } } } }, "409": { "$ref": "#/components/responses/EmploymentError" }, "422": { "$ref": "#/components/responses/EmploymentError" } }
+      }
+    },
+    "/api/v2/employment/runs/{runId}": {
+      "parameters": [{ "$ref": "#/components/parameters/RunId" }],
+      "get": {
+        "operationId": "getMatchRun",
+        "tags": ["Matching"],
+        "responses": { "200": { "description": "État durable, étapes, snapshots, résultats, artifacts et shortlist", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RunResponse" } } } }, "404": { "$ref": "#/components/responses/EmploymentError" } }
+      }
+    },
+    "/api/v2/employment/runs/{runId}/artifacts": {
+      "parameters": [{ "$ref": "#/components/parameters/RunId" }],
+      "post": {
+        "operationId": "generateArtifacts",
+        "tags": ["Artifacts"],
+        "parameters": [{ "$ref": "#/components/parameters/IdempotencyKey" }],
+        "requestBody": { "required": false, "content": { "application/json": { "schema": { "type": "object", "additionalProperties": false, "properties": { "resultId": { "type": "string", "maxLength": 160 } } } } } },
+        "responses": { "201": { "description": "Trois brouillons versionnés", "content": { "application/json": { "schema": { "type": "object", "required": ["run", "artifacts", "draftOnly"], "properties": { "run": { "$ref": "#/components/schemas/MatchRun" }, "artifacts": { "type": "array", "items": { "$ref": "#/components/schemas/GeneratedArtifact" } }, "draftOnly": { "const": true }, "replayed": { "type": "boolean" } } } } } }, "409": { "$ref": "#/components/responses/EmploymentError" }, "422": { "$ref": "#/components/responses/EmploymentError" } }
+      }
+    },
+    "/api/v2/employment/runs/{runId}/resume": {
+      "parameters": [{ "$ref": "#/components/parameters/RunId" }],
+      "post": {
+        "operationId": "resumeMatchRun",
+        "tags": ["Matching"],
+        "parameters": [{ "$ref": "#/components/parameters/IdempotencyKey" }],
+        "responses": {
+          "200": { "description": "Run repris depuis son dernier état persistant", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RunResponse" } } } },
+          "409": { "$ref": "#/components/responses/EmploymentError" },
+          "429": { "$ref": "#/components/responses/EmploymentError" }
+        }
+      }
+    },
+    "/api/v2/employment/runs/{runId}/cancel": {
+      "parameters": [{ "$ref": "#/components/parameters/RunId" }],
+      "post": {
+        "operationId": "cancelMatchRun",
+        "tags": ["Matching"],
+        "parameters": [{ "$ref": "#/components/parameters/IdempotencyKey" }],
+        "responses": {
+          "200": { "description": "Run annulé de façon idempotente", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RunResponse" } } } },
+          "404": { "$ref": "#/components/responses/EmploymentError" },
+          "409": { "$ref": "#/components/responses/EmploymentError" }
+        }
+      }
+    },
+    "/api/v2/employment/runs/{runId}/feedback": {
+      "parameters": [{ "$ref": "#/components/parameters/RunId" }],
+      "post": {
+        "operationId": "recordMatchFeedback",
+        "tags": ["Matching"],
+        "parameters": [{ "$ref": "#/components/parameters/IdempotencyKey" }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "additionalProperties": false, "required": ["resultId", "label"], "properties": { "resultId": { "type": "string" }, "label": { "enum": ["useful", "not_relevant", "wrong_company", "unsupported_claim"] } } } } } },
+        "responses": { "200": { "description": "Feedback audité" }, "422": { "$ref": "#/components/responses/EmploymentError" } }
+      }
+    },
+    "/api/v2/employment/runs/{runId}/shortlist": {
+      "parameters": [{ "$ref": "#/components/parameters/RunId" }],
+      "get": {
+        "operationId": "getShortlist",
+        "tags": ["Matching"],
+        "responses": { "200": { "description": "Décisions de shortlist", "content": { "application/json": { "schema": { "type": "object", "properties": { "entries": { "type": "array", "items": { "$ref": "#/components/schemas/ShortlistEntry" } } } } } } }, "404": { "$ref": "#/components/responses/EmploymentError" } }
+      },
+      "post": {
+        "operationId": "upsertShortlistDecision",
+        "tags": ["Matching"],
+        "parameters": [{ "$ref": "#/components/parameters/IdempotencyKey" }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "additionalProperties": false, "required": ["resultId", "status"], "properties": { "resultId": { "type": "string" }, "status": { "enum": ["saved", "rejected"] }, "reason": { "type": ["string", "null"], "maxLength": 500 } } } } } },
+        "responses": { "201": { "description": "Décision persistée", "content": { "application/json": { "schema": { "type": "object", "properties": { "entry": { "$ref": "#/components/schemas/ShortlistEntry" }, "replayed": { "type": "boolean" } } } } } }, "404": { "$ref": "#/components/responses/EmploymentError" }, "422": { "$ref": "#/components/responses/EmploymentError" } }
+      }
+    },
+    "/api/v2/employment/companies/{companyId}/evidence": {
+      "parameters": [{ "$ref": "#/components/parameters/CompanyId" }, { "name": "runId", "in": "query", "required": true, "schema": { "type": "string", "maxLength": 160 } }],
+      "get": {
+        "operationId": "getCompanyEvidence",
+        "tags": ["Evidence"],
+        "responses": { "200": { "description": "Claims et signaux limités au run", "content": { "application/json": { "schema": { "type": "object", "required": ["companyId", "evidence", "signals", "unknowns"], "properties": { "companyId": { "type": "string" }, "runId": { "type": "string" }, "companyName": { "type": "string" }, "activityStatus": { "$ref": "#/components/schemas/ActivityStatus" }, "evidence": { "type": "array", "items": { "$ref": "#/components/schemas/EvidenceClaim" } }, "signals": { "type": "array", "items": { "$ref": "#/components/schemas/MarketSignal" } }, "unknowns": { "type": "array", "items": { "type": "string" } }, "contradictions": { "type": "array", "items": { "type": "string" } } } } } } }, "404": { "$ref": "#/components/responses/EmploymentError" } }
+      }
+    },
+    "/api/v2/employment/artifacts/{artifactId}": {
+      "parameters": [{ "$ref": "#/components/parameters/ArtifactId" }],
+      "get": {
+        "operationId": "getArtifactPreview",
+        "tags": ["Artifacts"],
+        "responses": { "200": { "description": "Version, preview, diff, claims et historique", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ArtifactPreviewResponse" } } } }, "404": { "$ref": "#/components/responses/EmploymentError" } }
+      }
+    },
+    "/api/v2/employment/artifacts/{artifactId}/approve": {
+      "parameters": [{ "$ref": "#/components/parameters/ArtifactId" }],
+      "get": {
+        "operationId": "getArtifactApprovals",
+        "tags": ["Artifacts"],
+        "responses": { "200": { "description": "Historique d'approbation", "content": { "application/json": { "schema": { "type": "object", "properties": { "approvals": { "type": "array", "items": { "$ref": "#/components/schemas/ApprovalRequest" } } } } } } }, "404": { "$ref": "#/components/responses/EmploymentError" } }
+      },
+      "post": {
+        "operationId": "decideArtifactApproval",
+        "tags": ["Artifacts"],
+        "parameters": [{ "$ref": "#/components/parameters/IdempotencyKey" }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "additionalProperties": false, "required": ["status"], "properties": { "status": { "enum": ["approved", "rejected"] }, "reason": { "type": ["string", "null"], "maxLength": 500 } } } } } },
+        "responses": { "200": { "description": "Décision persistée", "content": { "application/json": { "schema": { "type": "object", "properties": { "artifact": { "$ref": "#/components/schemas/GeneratedArtifact" }, "approval": { "$ref": "#/components/schemas/ApprovalRequest" }, "replayed": { "type": "boolean" } } } } } }, "422": { "$ref": "#/components/responses/EmploymentError" } }
+      }
+    },
+    "/api/v2/employment/artifacts/{artifactId}/rollback": {
+      "parameters": [{ "$ref": "#/components/parameters/ArtifactId" }],
+      "post": {
+        "operationId": "rollbackArtifact",
+        "tags": ["Artifacts"],
+        "parameters": [{ "$ref": "#/components/parameters/IdempotencyKey" }],
+        "responses": { "201": { "description": "Nouvelle version issue du rollback", "content": { "application/json": { "schema": { "type": "object", "properties": { "artifact": { "$ref": "#/components/schemas/GeneratedArtifact" }, "rolledBackFrom": { "type": "string" }, "replayed": { "type": "boolean" } } } } } }, "409": { "$ref": "#/components/responses/EmploymentError" } }
+      }
+    },
+    "/api/v2/employment/cv-workspaces": {
+      "get": {
+        "operationId": "listCvWorkspaces",
+        "tags": ["CvBoost"],
+        "responses": { "200": { "description": "Ateliers CV privés du workspace courant", "content": { "application/json": { "schema": { "type": "object", "required": ["workspaces"], "properties": { "workspaces": { "type": "array", "items": { "$ref": "#/components/schemas/CvWorkspace" } } } } } } } }
+      },
+      "post": {
+        "operationId": "createCvWorkspace",
+        "tags": ["CvBoost"],
+        "parameters": [{ "$ref": "#/components/parameters/IdempotencyKey" }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "additionalProperties": false, "required": ["candidateProfileId"], "properties": { "candidateProfileId": { "type": "string", "maxLength": 160 }, "productSpecId": { "type": ["string", "null"], "maxLength": 160 }, "matchRunId": { "type": ["string", "null"], "maxLength": 160 }, "matchResultId": { "type": ["string", "null"], "maxLength": 160 }, "manualTarget": { "oneOf": [{ "$ref": "#/components/schemas/CvManualTarget" }, { "type": "null" }] } } } } } },
+        "responses": { "201": { "description": "Atelier, variante initiale et trois priorités persistés atomiquement", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CvWorkspaceBundle" } } } }, "409": { "$ref": "#/components/responses/EmploymentError" }, "422": { "$ref": "#/components/responses/EmploymentError" } }
+      }
+    },
+    "/api/v2/employment/cv-workspaces/{cvWorkspaceId}": {
+      "parameters": [{ "$ref": "#/components/parameters/CvWorkspaceId" }],
+      "get": {
+        "operationId": "getCvWorkspace",
+        "tags": ["CvBoost"],
+        "responses": { "200": { "description": "Atelier avec variante active, historique, suggestions et exports", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CvWorkspaceBundle" } } } }, "404": { "$ref": "#/components/responses/EmploymentError" } }
+      },
+      "delete": {
+        "operationId": "deleteCvWorkspace",
+        "tags": ["CvBoost", "Privacy"],
+        "parameters": [{ "$ref": "#/components/parameters/IdempotencyKey" }],
+        "responses": { "200": { "description": "Atelier et objets enfants supprimés", "content": { "application/json": { "schema": { "type": "object", "properties": { "deleted": { "const": true }, "replayed": { "type": "boolean" } } } } } }, "404": { "$ref": "#/components/responses/EmploymentError" } }
+      }
+    },
+    "/api/v2/employment/cv-workspaces/{cvWorkspaceId}/suggestions/{suggestionId}": {
+      "parameters": [{ "$ref": "#/components/parameters/CvWorkspaceId" }, { "$ref": "#/components/parameters/SuggestionId" }],
+      "post": {
+        "operationId": "decideCvSuggestion",
+        "tags": ["CvBoost"],
+        "parameters": [{ "$ref": "#/components/parameters/IdempotencyKey" }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "additionalProperties": false, "required": ["action", "expectedVariantId"], "properties": { "action": { "enum": ["accept", "modify", "reject", "ignore", "continue_without_metric", "confirm_clarification"] }, "expectedVariantId": { "type": "string", "maxLength": 160 }, "text": { "type": "string", "maxLength": 2000 } } } } } },
+        "responses": { "200": { "description": "Décision atomique et nouvelle variante immuable", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CvWorkspaceBundle" } } } }, "409": { "$ref": "#/components/responses/EmploymentError" }, "422": { "$ref": "#/components/responses/EmploymentError" } }
+      }
+    },
+    "/api/v2/employment/cv-workspaces/{cvWorkspaceId}/document": {
+      "parameters": [{ "$ref": "#/components/parameters/CvWorkspaceId" }],
+      "patch": {
+        "operationId": "changeCvDocumentStructure",
+        "tags": ["CvBoost"],
+        "parameters": [{ "$ref": "#/components/parameters/IdempotencyKey" }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "oneOf": [
+          { "type": "object", "additionalProperties": false, "required": ["operation", "expectedVariantId", "sectionId", "included"], "properties": { "operation": { "const": "toggle_section" }, "expectedVariantId": { "type": "string", "maxLength": 160 }, "sectionId": { "type": "string", "maxLength": 160 }, "included": { "type": "boolean" } } },
+          { "type": "object", "additionalProperties": false, "required": ["operation", "expectedVariantId", "sectionId", "direction"], "properties": { "operation": { "const": "move_section" }, "expectedVariantId": { "type": "string", "maxLength": 160 }, "sectionId": { "type": "string", "maxLength": 160 }, "direction": { "enum": ["up", "down"] } } },
+          { "type": "object", "additionalProperties": false, "required": ["operation", "expectedVariantId", "theme", "density", "fontScale"], "properties": { "operation": { "const": "set_page" }, "expectedVariantId": { "type": "string", "maxLength": 160 }, "theme": { "enum": ["professional", "executive", "timeline", "minimal", "editorial", "essential", "modern", "classic"] }, "accent": { "enum": ["navy", "forest", "slate", "burgundy"] }, "density": { "enum": ["comfortable", "compact"] }, "fontScale": { "type": "number", "minimum": 0.85, "maximum": 1.2 } } },
+          { "type": "object", "additionalProperties": false, "description": "Le nom et les coordonnées sont saisis et confirmés par l’utilisateur ; ils ne participent pas au matching.", "required": ["operation", "expectedVariantId", "displayName", "email", "phone", "location"], "properties": { "operation": { "const": "set_contact" }, "expectedVariantId": { "type": "string", "maxLength": 160 }, "displayName": { "type": "string", "minLength": 2, "maxLength": 180 }, "email": { "type": ["string", "null"], "format": "email", "maxLength": 320 }, "phone": { "type": ["string", "null"], "maxLength": 80 }, "location": { "type": ["string", "null"], "maxLength": 180 } } },
+          { "type": "object", "additionalProperties": false, "required": ["operation", "expectedVariantId", "sectionId", "title", "lines"], "properties": { "operation": { "const": "update_section" }, "expectedVariantId": { "type": "string", "maxLength": 160 }, "sectionId": { "type": "string", "maxLength": 160 }, "title": { "type": "string", "maxLength": 180 }, "placement": { "type": ["string", "null"], "enum": ["main", "sidebar", null] }, "lines": { "type": "array", "maxItems": 100, "items": { "type": "object", "additionalProperties": false, "required": ["id", "text", "emphasis"], "properties": { "id": { "type": "string", "maxLength": 160 }, "text": { "type": "string", "maxLength": 2000 }, "emphasis": { "enum": ["normal", "strong", "muted"] } } } } } },
+          { "type": "object", "additionalProperties": false, "required": ["operation", "expectedVariantId", "claimIds", "title"], "properties": { "operation": { "const": "add_claim_section" }, "expectedVariantId": { "type": "string", "maxLength": 160 }, "claimIds": { "type": "array", "minItems": 1, "maxItems": 30, "items": { "type": "string", "maxLength": 160 } }, "title": { "type": "string", "maxLength": 180 } } }
+        ] } } } },
+        "responses": { "200": { "description": "Nouvelle variante issue d’une opération structurée, sans HTML arbitraire", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CvWorkspaceBundle" } } } }, "409": { "$ref": "#/components/responses/EmploymentError" }, "422": { "$ref": "#/components/responses/EmploymentError" } }
+      }
+    },
+    "/api/v2/employment/cv-workspaces/{cvWorkspaceId}/rollback": {
+      "parameters": [{ "$ref": "#/components/parameters/CvWorkspaceId" }],
+      "post": {
+        "operationId": "rollbackCvVariant",
+        "tags": ["CvBoost"],
+        "parameters": [{ "$ref": "#/components/parameters/IdempotencyKey" }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "additionalProperties": false, "required": ["targetVariantId", "expectedVariantId"], "properties": { "targetVariantId": { "type": "string" }, "expectedVariantId": { "type": "string" } } } } } },
+        "responses": { "201": { "description": "Restauration matérialisée par une nouvelle variante", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CvWorkspaceBundle" } } } }, "409": { "$ref": "#/components/responses/EmploymentError" } }
+      }
+    },
+    "/api/v2/employment/cv-workspaces/{cvWorkspaceId}/approve": {
+      "parameters": [{ "$ref": "#/components/parameters/CvWorkspaceId" }],
+      "post": {
+        "operationId": "approveCvVariant",
+        "tags": ["CvBoost"],
+        "parameters": [{ "$ref": "#/components/parameters/IdempotencyKey" }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "additionalProperties": false, "required": ["expectedVariantId"], "properties": { "expectedVariantId": { "type": "string" } } } } } },
+        "responses": { "201": { "description": "Version approuvée si l’intégrité passe", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CvWorkspaceBundle" } } } }, "409": { "$ref": "#/components/responses/EmploymentError" } }
+      }
+    },
+    "/api/v2/employment/cv-workspaces/{cvWorkspaceId}/exports": {
+      "parameters": [{ "$ref": "#/components/parameters/CvWorkspaceId" }],
+      "post": {
+        "operationId": "prepareCvExport",
+        "tags": ["CvBoost"],
+        "parameters": [{ "$ref": "#/components/parameters/IdempotencyKey" }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "additionalProperties": false, "required": ["expectedVariantId", "format", "layoutChecked"], "properties": { "expectedVariantId": { "type": "string" }, "format": { "enum": ["pdf", "docx", "text"] }, "layoutChecked": { "type": "boolean", "description": "Résultat du contrôle de débordement effectué sur la version exacte affichée." } } } } } },
+        "responses": { "201": { "description": "Export préparé sans modifier le document, accompagné de son rapport d’intégrité interne distinct", "content": { "application/json": { "schema": { "type": "object", "required": ["export", "integrityReport"], "properties": { "export": { "$ref": "#/components/schemas/CvExport" }, "integrityReport": { "$ref": "#/components/schemas/CvIntegrityReport" }, "printUrl": { "type": ["string", "null"] }, "downloadUrl": { "type": ["string", "null"] }, "replayed": { "type": "boolean" } } } } } }, "409": { "$ref": "#/components/responses/EmploymentError" } }
+      }
+    },
+    "/api/v2/employment/cv-workspaces/{cvWorkspaceId}/exports/{exportId}": {
+      "parameters": [{ "$ref": "#/components/parameters/CvWorkspaceId" }, { "$ref": "#/components/parameters/ExportId" }],
+      "get": {
+        "operationId": "downloadCvExport",
+        "tags": ["CvBoost", "Privacy"],
+        "responses": { "200": { "description": "Export texte ou DOCX privé, borné par expiration", "content": { "text/plain": { "schema": { "type": "string" } }, "application/vnd.openxmlformats-officedocument.wordprocessingml.document": { "schema": { "type": "string", "format": "binary" } } } }, "404": { "$ref": "#/components/responses/EmploymentError" }, "410": { "$ref": "#/components/responses/EmploymentError" } }
+      }
+    },
+    "/api/v2/employment/applications": {
+      "get": {
+        "operationId": "listEmploymentApplications",
+        "tags": ["Applications"],
+        "responses": { "200": { "description": "Candidatures privées du compte", "content": { "application/json": { "schema": { "type": "object", "required": ["applications"], "properties": { "applications": { "type": "array", "items": { "$ref": "#/components/schemas/EmploymentApplication" } } } } } } } }
+      },
+      "post": {
+        "operationId": "trackEmploymentApplication",
+        "tags": ["Applications"],
+        "parameters": [{ "$ref": "#/components/parameters/IdempotencyKey" }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "additionalProperties": false, "required": ["cvWorkspaceId"], "properties": { "cvWorkspaceId": { "type": "string", "maxLength": 160 } } } } } },
+        "responses": { "201": { "description": "Candidature ajoutée au suivi", "content": { "application/json": { "schema": { "type": "object", "properties": { "application": { "$ref": "#/components/schemas/EmploymentApplication" }, "replayed": { "type": "boolean" } } } } } }, "404": { "$ref": "#/components/responses/EmploymentError" }, "422": { "$ref": "#/components/responses/EmploymentError" } }
+      }
+    },
+    "/api/v2/employment/applications/{applicationId}": {
+      "parameters": [{ "$ref": "#/components/parameters/ApplicationId" }],
+      "patch": {
+        "operationId": "updateEmploymentApplication",
+        "tags": ["Applications"],
+        "parameters": [{ "$ref": "#/components/parameters/IdempotencyKey" }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "additionalProperties": false, "minProperties": 1, "properties": { "status": { "$ref": "#/components/schemas/EmploymentApplicationStatus" }, "appliedAt": { "type": ["string", "null"], "format": "date-time" }, "nextActionAt": { "type": ["string", "null"], "format": "date-time" }, "note": { "type": ["string", "null"], "maxLength": 2000 } } } } } },
+        "responses": { "200": { "description": "Candidature mise à jour", "content": { "application/json": { "schema": { "type": "object", "properties": { "application": { "$ref": "#/components/schemas/EmploymentApplication" }, "replayed": { "type": "boolean" } } } } } }, "404": { "$ref": "#/components/responses/EmploymentError" }, "422": { "$ref": "#/components/responses/EmploymentError" } }
+      }
+    },
+    "/api/v2/employment/account": {
+      "get": {
+        "operationId": "getEmploymentAccount",
+        "tags": ["Account"],
+        "responses": { "200": { "description": "Session, offre et capacité de gestion de la facturation", "content": { "application/json": { "schema": { "type": "object", "required": ["account"], "properties": { "account": { "$ref": "#/components/schemas/EmploymentAccount" } } } } } } }
+      }
+    },
+    "/api/v2/employment/billing/checkout": {
+      "post": {
+        "operationId": "createEmploymentCheckout",
+        "tags": ["Billing"],
+        "parameters": [{ "$ref": "#/components/parameters/IdempotencyKey" }],
+        "responses": { "201": { "description": "Session Stripe Checkout privée", "content": { "application/json": { "schema": { "type": "object", "properties": { "checkout": { "$ref": "#/components/schemas/BillingRedirect" }, "replayed": { "type": "boolean" } } } } } }, "401": { "$ref": "#/components/responses/EmploymentError" }, "503": { "$ref": "#/components/responses/EmploymentError" } }
+      }
+    },
+    "/api/v2/employment/billing/portal": {
+      "post": {
+        "operationId": "createEmploymentBillingPortal",
+        "tags": ["Billing"],
+        "parameters": [{ "$ref": "#/components/parameters/IdempotencyKey" }],
+        "responses": { "201": { "description": "Portail Stripe de gestion de l’abonnement", "content": { "application/json": { "schema": { "type": "object", "properties": { "portal": { "$ref": "#/components/schemas/BillingRedirect" }, "replayed": { "type": "boolean" } } } } } }, "401": { "$ref": "#/components/responses/EmploymentError" }, "404": { "$ref": "#/components/responses/EmploymentError" }, "503": { "$ref": "#/components/responses/EmploymentError" } }
+      }
+    },
+    "/api/v2/employment/billing/webhook": {
+      "post": {
+        "operationId": "receiveStripeEmploymentWebhook",
+        "tags": ["Billing"],
+        "security": [],
+        "parameters": [{ "$ref": "#/components/parameters/StripeSignature" }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "string", "description": "Corps brut signé par Stripe" } } } },
+        "responses": { "200": { "description": "Événement vérifié et traité de façon convergente" }, "400": { "description": "Signature absente ou invalide" }, "502": { "description": "État courant Stripe indisponible" }, "503": { "description": "Webhook non configuré" } }
+      }
+    },
+    "/api/v2/employment/export/{profileId}": {
+      "parameters": [{ "$ref": "#/components/parameters/ProfileId" }],
+      "get": {
+        "operationId": "exportCandidateData",
+        "tags": ["Privacy"],
+        "responses": { "200": { "description": "Export tenant-scopé du profil, runs, snapshots, résultats, artifacts, candidatures, facturation et ateliers CV", "content": { "application/json": { "schema": { "type": "object", "required": ["profile", "runs", "results", "sourceSnapshots", "artifacts", "cvWorkspaces", "applications", "billingEntitlement"], "properties": { "profile": { "$ref": "#/components/schemas/CandidateProfile" }, "runs": { "type": "array", "items": { "$ref": "#/components/schemas/MatchRun" } }, "results": { "type": "array", "items": { "$ref": "#/components/schemas/MatchResult" } }, "sourceSnapshots": { "type": "array", "items": { "$ref": "#/components/schemas/SourceSnapshot" } }, "artifacts": { "type": "array", "items": { "$ref": "#/components/schemas/GeneratedArtifact" } }, "approvals": { "type": "array", "items": { "$ref": "#/components/schemas/ApprovalRequest" } }, "shortlist": { "type": "array", "items": { "$ref": "#/components/schemas/ShortlistEntry" } }, "cvWorkspaces": { "type": "array", "items": { "$ref": "#/components/schemas/CvWorkspaceBundle" } }, "applications": { "type": "array", "items": { "$ref": "#/components/schemas/EmploymentApplication" } }, "billingEntitlement": { "oneOf": [{ "$ref": "#/components/schemas/EmploymentBillingEntitlement" }, { "type": "null" }] } } } } } }, "404": { "$ref": "#/components/responses/EmploymentError" } }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "employmentIdentity": { "type": "http", "scheme": "bearer", "bearerFormat": "JWT RS256/EdDSA", "description": "Assertion courte signée par la gateway d'identité, avec iss/aud/sub/tenant_id/workspace_id/jti/iat/exp. Également acceptée dans le cookie HttpOnly guad_employment_identity." },
+      "workspaceCookie": { "type": "apiKey", "in": "cookie", "name": "guad_workspace", "description": "Mode de compatibilité anonyme et preview isolé. Il n'est pas autorisé comme configuration de release publique." }
+    },
+    "parameters": {
+      "IdempotencyKey": { "name": "Idempotency-Key", "in": "header", "required": false, "description": "Clé opaque, unique par opération et workspace. Son rejeu renvoie la réponse initiale avec replayed=true.", "schema": { "type": "string", "minLength": 1, "maxLength": 180 } },
+      "RequiredIdempotencyKey": { "name": "Idempotency-Key", "in": "header", "required": true, "schema": { "type": "string", "minLength": 1, "maxLength": 180 } },
+      "ProfileId": { "name": "profileId", "in": "path", "required": true, "schema": { "type": "string", "maxLength": 160 } },
+      "RunId": { "name": "runId", "in": "path", "required": true, "schema": { "type": "string", "maxLength": 160 } },
+      "ArtifactId": { "name": "artifactId", "in": "path", "required": true, "schema": { "type": "string", "maxLength": 160 } },
+      "CvWorkspaceId": { "name": "cvWorkspaceId", "in": "path", "required": true, "schema": { "type": "string", "maxLength": 160 } },
+      "SuggestionId": { "name": "suggestionId", "in": "path", "required": true, "schema": { "type": "string", "maxLength": 160 } },
+      "ExportId": { "name": "exportId", "in": "path", "required": true, "schema": { "type": "string", "maxLength": 160 } },
+      "ApplicationId": { "name": "applicationId", "in": "path", "required": true, "schema": { "type": "string", "maxLength": 160 } },
+      "StripeSignature": { "name": "Stripe-Signature", "in": "header", "required": true, "description": "Signature Stripe vérifiée sur le corps brut.", "schema": { "type": "string", "maxLength": 2000 } },
+      "CompanyId": { "name": "companyId", "in": "path", "required": true, "schema": { "type": "string", "maxLength": 160 } }
+    },
+    "responses": {
+      "EmploymentError": { "description": "Erreur typée stable", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/EmploymentError" } } } }
+    },
+    "schemas": {
+      "EmploymentErrorCode": { "type": "string", "enum": ["PROFILE_NOT_CONFIRMED", "INSUFFICIENT_EVIDENCE", "IDENTITY_AMBIGUOUS", "SOURCE_UNAVAILABLE", "TENANT_SCOPE_VIOLATION", "APPROVAL_REQUIRED", "BUDGET_EXHAUSTED", "DOCUMENT_INVALID", "DOCUMENT_NOT_RETAINED", "RETENTION_EXPIRED", "RUN_NOT_CANCELLABLE", "REQUEST_POLICY_VIOLATION", "RATE_LIMITED", "IDEMPOTENCY_CONFLICT", "VERSION_CONFLICT", "INTEGRITY_FAILED", "SUGGESTION_NOT_APPLICABLE", "AUTHENTICATION_REQUIRED", "IDENTITY_ASSERTION_INVALID", "IDENTITY_PROVIDER_UNAVAILABLE"] },
+      "EmploymentError": { "type": "object", "additionalProperties": false, "required": ["error"], "properties": { "error": { "type": "object", "additionalProperties": false, "required": ["code", "message", "details"], "properties": { "code": { "$ref": "#/components/schemas/EmploymentErrorCode" }, "message": { "type": "string" }, "details": {} } } } },
+      "SourceSpan": { "type": "object", "additionalProperties": false, "required": ["start", "end"], "properties": { "start": { "type": "integer", "minimum": 0 }, "end": { "type": "integer", "minimum": 0 }, "page": { "type": ["integer", "null"], "minimum": 1 }, "section": { "type": ["string", "null"], "maxLength": 100 } } },
+      "CandidateClaim": { "type": "object", "additionalProperties": false, "required": ["id", "type", "label", "value", "sourceDocumentRef", "sourceSpan", "status", "confidence"], "properties": { "id": { "type": "string" }, "type": { "enum": ["skill", "experience", "achievement", "tool", "language", "qualification", "preference", "constraint", "role"] }, "label": { "type": "string", "maxLength": 180 }, "value": { "type": "string", "maxLength": 500 }, "sourceDocumentRef": { "type": "string" }, "sourceSpan": { "$ref": "#/components/schemas/SourceSpan" }, "status": { "enum": ["confirmed", "unconfirmed", "excluded"] }, "confidence": { "type": "number", "minimum": 0, "maximum": 1 } } },
+      "TaxonomyMappingStatus": { "enum": ["exact", "candidate", "local_extension", "unresolved"] },
+      "RoleHypothesis": { "type": "object", "additionalProperties": false, "required": ["id", "label", "taxonomyCode", "taxonomyVersion", "mappingStatus", "confidence", "sourceSnapshot", "sourceClaimIds"], "properties": { "id": { "type": "string" }, "label": { "type": "string", "maxLength": 180 }, "taxonomyCode": { "type": ["string", "null"] }, "taxonomyVersion": { "type": ["string", "null"] }, "mappingStatus": { "$ref": "#/components/schemas/TaxonomyMappingStatus" }, "confidence": { "type": "number", "minimum": 0, "maximum": 1 }, "sourceSnapshot": { "type": ["string", "null"] }, "sourceClaimIds": { "type": "array", "items": { "type": "string" } } } },
+      "SkillTaxonomyMapping": { "type": "object", "additionalProperties": false, "required": ["input", "taxonomyCode", "parentTaxonomyCode", "taxonomyVersion", "label", "mappingStatus", "mappingConfidence", "matchedTerm", "sourceSnapshot", "source"], "properties": { "input": { "type": "string", "maxLength": 180 }, "taxonomyCode": { "type": ["string", "null"] }, "parentTaxonomyCode": { "type": ["string", "null"] }, "taxonomyVersion": { "type": "string" }, "label": { "type": "string", "maxLength": 240 }, "mappingStatus": { "$ref": "#/components/schemas/TaxonomyMappingStatus" }, "mappingConfidence": { "type": "number", "minimum": 0, "maximum": 1 }, "matchedTerm": { "type": ["string", "null"] }, "sourceSnapshot": { "type": "string" }, "source": { "type": "string" } } },
+      "JobProfile": { "type": "object", "additionalProperties": false, "required": ["id", "label", "taxonomyCode", "parentTaxonomyCode", "taxonomyVersion", "appellations", "skills", "skillMappings", "contexts", "transferableSkills", "mappingStatus", "mappingConfidence", "matchedTerms", "sourceSnapshot", "sourceUrl", "source"], "properties": { "id": { "type": "string" }, "label": { "type": "string", "maxLength": 180 }, "taxonomyCode": { "type": ["string", "null"] }, "parentTaxonomyCode": { "type": ["string", "null"] }, "taxonomyVersion": { "type": "string" }, "appellations": { "type": "array", "items": { "type": "string" } }, "skills": { "type": "array", "items": { "type": "string" } }, "skillMappings": { "type": "array", "items": { "$ref": "#/components/schemas/SkillTaxonomyMapping" } }, "contexts": { "type": "array", "items": { "type": "string" } }, "transferableSkills": { "type": "array", "items": { "type": "string" } }, "mappingStatus": { "$ref": "#/components/schemas/TaxonomyMappingStatus" }, "mappingConfidence": { "type": "number", "minimum": 0, "maximum": 1 }, "matchedTerms": { "type": "array", "items": { "type": "string" } }, "sourceSnapshot": { "type": "string" }, "sourceUrl": { "type": ["string", "null"], "format": "uri" }, "source": { "type": "string" } } },
+      "CandidateProfile": { "type": "object", "required": ["id", "tenantId", "workspaceId", "userId", "sourceDocumentRef", "version", "consent", "confirmedSkills", "unconfirmedSkills", "attestedClaims", "experiences", "roleHypotheses", "preferences", "redactionReport", "confirmationStatus", "retentionDeadline"], "properties": { "id": { "type": "string" }, "tenantId": { "type": "string" }, "workspaceId": { "type": "string" }, "userId": { "type": "string" }, "sourceDocumentRef": { "type": "string" }, "sourceDocumentHash": { "type": ["string", "null"] }, "version": { "type": "integer", "minimum": 1 }, "consent": { "type": "object" }, "experiences": { "type": "array", "items": { "type": "object" } }, "confirmedSkills": { "type": "array", "items": { "$ref": "#/components/schemas/CandidateClaim" } }, "unconfirmedSkills": { "type": "array", "items": { "$ref": "#/components/schemas/CandidateClaim" } }, "excludedSkills": { "type": "array", "items": { "$ref": "#/components/schemas/CandidateClaim" } }, "attestedClaims": { "type": "array", "description": "Claims de rôle, préférence, contrainte ou qualification conservés avec leur origine et leur statut.", "items": { "$ref": "#/components/schemas/CandidateClaim" } }, "tools": { "type": "array", "items": { "$ref": "#/components/schemas/CandidateClaim" } }, "languages": { "type": "array", "items": { "$ref": "#/components/schemas/CandidateClaim" } }, "roleHypotheses": { "type": "array", "items": { "$ref": "#/components/schemas/RoleHypothesis" } }, "preferences": { "type": "object" }, "constraints": { "type": "object" }, "redactionReport": { "type": "object", "required": ["removedFields", "redactionVersion", "rawTextPersisted", "rawTextLogged"], "properties": { "removedFields": { "type": "array", "items": { "type": "string" } }, "redactionVersion": { "type": "string" }, "rawTextPersisted": { "const": false }, "rawTextLogged": { "const": false } } }, "confirmationStatus": { "enum": ["draft", "awaiting_confirmation", "confirmed", "expired", "deleted"] }, "createdAt": { "type": "string", "format": "date-time" }, "updatedAt": { "type": "string", "format": "date-time" }, "retentionDeadline": { "type": "string", "format": "date-time" } } },
+      "ProfileImportResponse": { "type": "object", "required": ["profile", "document", "nextStep"], "properties": { "profile": { "$ref": "#/components/schemas/CandidateProfile" }, "document": { "type": "object", "required": ["kind", "fileName", "characterCount", "warnings", "security", "redactionCount", "redactionCategories", "retained", "retentionDeadline"], "properties": { "kind": { "enum": ["pdf", "docx", "rtf", "text"] }, "fileName": { "type": "string" }, "pageCount": { "type": ["integer", "null"] }, "characterCount": { "type": "integer" }, "warnings": { "type": "array", "items": { "type": "string" } }, "security": { "type": "object", "additionalProperties": false, "required": ["signatureValidated", "binaryParserIsolation", "malwareScan", "contentDisarm"], "properties": { "signatureValidated": { "const": true }, "binaryParserIsolation": { "enum": ["process", "not_applicable"] }, "malwareScan": { "enum": ["passed", "not_configured"] }, "contentDisarm": { "enum": ["passed", "not_configured", "not_applicable"] } } }, "redactionCount": { "type": "integer", "minimum": 0 }, "redactionCategories": { "type": "array", "items": { "type": "string" } }, "retained": { "type": "boolean" }, "retentionDeadline": { "type": ["string", "null"], "format": "date-time" } } }, "nextStep": { "const": "confirm_profile" }, "replayed": { "type": "boolean" } } },
+      "ProfilePatch": { "type": "object", "additionalProperties": false, "properties": { "confirmedSkillIds": { "type": "array", "maxItems": 100, "items": { "type": "string" } }, "confirmedSkills": { "type": "array", "maxItems": 100, "description": "Compétences explicitement attestées par l'utilisateur lorsqu'elles n'existent pas dans l'extraction.", "items": { "type": "string", "maxLength": 180 } }, "experienceClaims": { "type": "array", "maxItems": 80, "description": "Expériences corrigées et attestées par l'utilisateur, une entrée vérifiable par ligne.", "items": { "type": "string", "maxLength": 500 } }, "languages": { "type": "array", "maxItems": 30, "items": { "type": "string", "maxLength": 80 } }, "excludedSkillIds": { "type": "array", "maxItems": 100, "items": { "type": "string" } }, "targetRoles": { "type": "array", "maxItems": 30, "items": { "type": "string" } }, "communes": { "type": "array", "maxItems": 40, "items": { "type": "string" } }, "radiusKm": { "type": ["number", "null"], "minimum": 0, "maximum": 250 }, "workModes": { "type": "array", "items": { "type": "string" } }, "contractTypes": { "type": "array", "items": { "type": "string" } }, "targetSectors": { "type": "array", "items": { "type": "string" } }, "mobility": { "type": ["string", "null"] }, "availability": { "type": ["string", "null"] } } },
+      "ProfileConfirmation": { "type": "object", "additionalProperties": false, "properties": { "scenario": { "$ref": "#/components/schemas/EmploymentScenario" }, "targetRoles": { "type": "array", "maxItems": 30, "items": { "type": "string", "maxLength": 180 } }, "communes": { "type": "array", "maxItems": 40, "items": { "type": "string", "maxLength": 120 } }, "radiusKm": { "type": ["number", "null"], "minimum": 0, "maximum": 250 }, "workModes": { "type": "array", "items": { "type": "string" } }, "contractTypes": { "type": "array", "items": { "type": "string" } }, "targetSectors": { "type": "array", "items": { "type": "string" } }, "requestedOutputs": { "type": "array", "items": { "enum": ["tailored_cv", "outreach_draft", "seven_day_plan"] } }, "maxCandidates": { "type": "integer", "minimum": 1, "maximum": 30 } } },
+      "EmploymentScenario": { "enum": ["employment", "spontaneous_application", "freelance", "training_orientation"] },
+      "ProductSpecInput": { "type": "object", "additionalProperties": false, "required": ["profileId"], "properties": { "profileId": { "type": "string" }, "scenario": { "$ref": "#/components/schemas/EmploymentScenario" }, "targetRoles": { "type": "array", "items": { "type": "string" } }, "communes": { "type": "array", "items": { "type": "string" } }, "radiusKm": { "type": ["number", "null"] }, "requestedOutputs": { "type": "array", "items": { "enum": ["tailored_cv", "outreach_draft", "seven_day_plan"] } }, "maxCandidates": { "type": "integer", "minimum": 1, "maximum": 30 } } },
+      "ProductSpec": { "type": "object", "required": ["id", "schemaVersion", "tenantId", "workspaceId", "userId", "scenario", "candidateProfileId", "candidateProfileVersion", "geographicScope", "targetRoles", "sourcePolicy", "evidencePolicy", "rankingPolicy", "prohibitedAttributes", "requestedOutputs", "toolPolicy", "budgets", "retries", "timeouts", "humanApprovals", "retentionPolicy", "acceptanceCriteria", "createdAt"], "properties": { "id": { "type": "string" }, "schemaVersion": { "type": "string" }, "tenantId": { "type": "string" }, "workspaceId": { "type": "string" }, "userId": { "type": "string" }, "scenario": { "$ref": "#/components/schemas/EmploymentScenario" }, "candidateProfileId": { "type": "string" }, "candidateProfileVersion": { "type": "integer" }, "geographicScope": { "type": "object" }, "targetRoles": { "type": "array", "items": { "$ref": "#/components/schemas/JobProfile" } }, "sourcePolicy": { "type": "object" }, "evidencePolicy": { "type": "object" }, "rankingPolicy": { "type": "object" }, "prohibitedAttributes": { "type": "array", "items": { "type": "string" } }, "requestedOutputs": { "type": "array", "items": { "type": "string" } }, "toolPolicy": { "type": "object" }, "budgets": { "type": "object" }, "retries": { "type": "integer" }, "timeouts": { "type": "object" }, "humanApprovals": { "type": "array", "items": { "type": "string" } }, "retentionPolicy": { "type": "object" }, "acceptanceCriteria": { "type": "array", "items": { "type": "string" } }, "createdAt": { "type": "string", "format": "date-time" } } },
+      "MatchRun": { "type": "object", "required": ["id", "tenantId", "workspaceId", "userId", "productSpecId", "candidateProfileId", "candidateProfileVersion", "status", "currentStep", "completedSteps", "activeTools", "resultIds", "artifactIds", "sourceSnapshotIds", "attempt", "budgetsUsed", "createdAt", "updatedAt", "retentionDeadline"], "properties": { "id": { "type": "string" }, "tenantId": { "type": "string" }, "workspaceId": { "type": "string" }, "userId": { "type": "string" }, "productSpecId": { "type": "string" }, "candidateProfileId": { "type": "string" }, "candidateProfileVersion": { "type": "integer" }, "status": { "enum": ["received", "validating", "extracting", "awaiting_user_confirmation", "planning_queries", "retrieving_candidates", "loading_company_profiles", "computing_features", "ranking", "generating_explanations", "generating_artifacts", "ready", "ready_with_abstentions", "retryable_error", "queued_retry", "failed_with_reason", "cancelled", "deleted"] }, "currentStep": { "type": "string" }, "completedSteps": { "type": "array", "items": { "type": "string" } }, "activeTools": { "type": "array", "items": { "type": "string" } }, "resultIds": { "type": "array", "items": { "type": "string" } }, "artifactIds": { "type": "array", "items": { "type": "string" } }, "sourceSnapshotIds": { "type": "array", "items": { "type": "string" } }, "attempt": { "type": "integer" }, "budgetsUsed": { "type": "object" }, "errorCode": { "type": ["string", "null"] }, "errorMessage": { "type": ["string", "null"] }, "createdAt": { "type": "string", "format": "date-time" }, "updatedAt": { "type": "string", "format": "date-time" }, "retentionDeadline": { "type": "string", "format": "date-time" } } },
+      "ActivityStatus": { "enum": ["activity_corroborated", "administratively_active", "uncertain", "closure_probable", "closed", "historical_only"] },
+      "EvidenceClaim": { "type": "object", "required": ["id", "entityId", "entityType", "scope", "claimType", "value", "polarity", "sourceType", "sourceId", "sourceSnapshot", "observedAt", "evidenceFragment", "identityConfidence", "claimConfidence", "freshness", "status", "contradictionLinks"], "properties": { "id": { "type": "string" }, "entityId": { "type": "string" }, "entityType": { "enum": ["company", "establishment", "brand", "group", "website", "project", "candidate"] }, "scope": { "enum": ["legal_unit", "establishment", "brand", "group", "website", "project", "unknown"] }, "claimType": { "enum": ["identity", "activity", "capability", "service", "recruitment_need", "project", "public_contract", "aid", "qualification", "training", "innovation", "financial_context", "legal_event", "location", "source_status"] }, "value": { "type": "string" }, "polarity": { "enum": ["positive", "negative", "conditional", "historical", "uncertain"] }, "sourceType": { "type": "string" }, "sourceId": { "type": "string" }, "sourceSnapshot": { "type": "string" }, "sourceUrl": { "type": ["string", "null"], "format": "uri" }, "observedAt": { "type": "string", "format": "date-time" }, "validFrom": { "type": ["string", "null"], "format": "date-time" }, "validTo": { "type": ["string", "null"], "format": "date-time" }, "evidenceFragment": { "type": "string" }, "identityConfidence": { "type": "number", "minimum": 0, "maximum": 1 }, "claimConfidence": { "type": "number", "minimum": 0, "maximum": 1 }, "freshness": { "type": "number", "minimum": 0, "maximum": 1 }, "status": { "enum": ["verified", "inferred", "historical", "stale", "unavailable", "contradicted"] }, "contradictionLinks": { "type": "array", "items": { "type": "string" } } } },
+      "MarketSignal": { "type": "object", "required": ["id", "entityId", "type", "label", "detail", "claimIds", "strength", "observedAt", "freshness", "actionability", "status"], "properties": { "id": { "type": "string" }, "entityId": { "type": "string" }, "type": { "enum": ["active_recruitment", "recent_project", "public_contract", "public_aid", "innovation", "training_activity", "digital_presence", "local_presence", "legal_attention", "activity_uncertain"] }, "label": { "type": "string" }, "detail": { "type": "string" }, "claimIds": { "type": "array", "items": { "type": "string" } }, "strength": { "type": "number" }, "observedAt": { "type": "string", "format": "date-time" }, "validTo": { "type": ["string", "null"], "format": "date-time" }, "freshness": { "type": "number" }, "actionability": { "type": "number" }, "status": { "enum": ["active", "historical", "uncertain", "unavailable"] } } },
+      "SourceSnapshot": { "type": "object", "additionalProperties": false, "required": ["id", "tenantId", "workspaceId", "userId", "runId", "entityId", "sourceType", "sourceIdentifier", "sourceUrl", "licenseMetadata", "observedAt", "contentHash", "snapshot", "untrustedContent", "retentionDeadline", "createdAt"], "properties": { "id": { "type": "string" }, "tenantId": { "type": "string" }, "workspaceId": { "type": "string" }, "userId": { "type": "string" }, "runId": { "type": "string" }, "entityId": { "type": "string" }, "sourceType": { "type": "string" }, "sourceIdentifier": { "type": "string" }, "sourceUrl": { "type": ["string", "null"], "format": "uri" }, "licenseMetadata": { "type": "object", "required": ["name", "url", "status"], "properties": { "name": { "type": "string" }, "url": { "type": ["string", "null"], "format": "uri" }, "status": { "enum": ["known", "unknown", "restricted"] } } }, "observedAt": { "type": "string", "format": "date-time" }, "contentHash": { "type": "string", "pattern": "^[a-f0-9]{64}$" }, "snapshot": { "type": "object", "description": "Fragment normalisé borné ; le contenu externe reste non fiable et ne contient pas d’instruction exécutable." }, "untrustedContent": { "const": true }, "retentionDeadline": { "type": "string", "format": "date-time" }, "createdAt": { "type": "string", "format": "date-time" } } },
+      "MatchResult": { "type": "object", "required": ["id", "runId", "rank", "companyId", "companyName", "candidateSnapshot", "scenario", "activityStatus", "opportunityType", "opportunityStatus", "grade", "abstained", "scores", "matchedSkills", "skillGaps", "inferredMissions", "evidenceClaimIds", "marketSignalIds", "reasons", "unknowns", "contradictions", "nextAction", "evidence", "signals", "generatedAt", "version"], "properties": { "id": { "type": "string" }, "runId": { "type": "string" }, "rank": { "type": "integer", "minimum": 1 }, "companyId": { "type": "string" }, "establishmentId": { "type": ["string", "null"] }, "companyName": { "type": "string" }, "commune": { "type": ["string", "null"] }, "candidateSnapshot": { "type": "object" }, "scenario": { "$ref": "#/components/schemas/EmploymentScenario" }, "activityStatus": { "$ref": "#/components/schemas/ActivityStatus" }, "opportunityType": { "enum": ["confirmed_need", "documented_capability", "spontaneous_target", "market_signal", "exploration", "abstention"] }, "opportunityStatus": { "enum": ["confirmed", "plausible", "exploratory", "abstain"] }, "grade": { "enum": ["A", "B", "C", "D"] }, "abstained": { "type": "boolean" }, "abstentionReason": { "type": ["string", "null"] }, "scores": { "type": "object", "required": ["compatibility", "opportunity", "evidenceConfidence", "actionability", "identityConfidence", "overall", "riskPenalty"], "properties": { "compatibility": { "type": "number", "minimum": 0, "maximum": 100 }, "opportunity": { "type": "number", "minimum": 0, "maximum": 100 }, "evidenceConfidence": { "type": "number", "minimum": 0, "maximum": 100 }, "actionability": { "type": "number", "minimum": 0, "maximum": 100 }, "identityConfidence": { "type": "number", "minimum": 0, "maximum": 100 }, "overall": { "type": "number", "minimum": 0, "maximum": 100, "description": "Score de tri, jamais une probabilité d'embauche." }, "riskPenalty": { "type": "number", "minimum": 0, "maximum": 100 } } }, "matchedSkills": { "type": "array", "items": { "type": "string" } }, "skillGaps": { "type": "array", "items": { "type": "string" } }, "roleMatches": { "type": "array", "items": { "type": "string" } }, "inferredMissions": { "type": "array", "items": { "type": "object", "required": ["label", "ruleId", "ruleVersion", "inputClaimIds", "confidence", "explanation", "prohibitedConclusions"] } }, "evidenceClaimIds": { "type": "array", "items": { "type": "string" } }, "marketSignalIds": { "type": "array", "items": { "type": "string" } }, "reasons": { "type": "array", "items": { "type": "string" } }, "unknowns": { "type": "array", "items": { "type": "string" } }, "contradictions": { "type": "array", "items": { "type": "string" } }, "nextAction": { "type": "string" }, "evidence": { "type": "array", "items": { "$ref": "#/components/schemas/EvidenceClaim" } }, "signals": { "type": "array", "items": { "$ref": "#/components/schemas/MarketSignal" } }, "generatedAt": { "type": "string", "format": "date-time" }, "version": { "type": "string" } } },
+      "ArtifactSentenceClaim": { "type": "object", "additionalProperties": false, "required": ["id", "text", "classification", "candidateClaimIds", "companyClaimIds"], "properties": { "id": { "type": "string" }, "text": { "type": "string" }, "classification": { "enum": ["structure", "candidate_fact", "company_fact", "inference", "disclaimer", "action"] }, "candidateClaimIds": { "type": "array", "items": { "type": "string" } }, "companyClaimIds": { "type": "array", "items": { "type": "string" } } } },
+      "GeneratedArtifact": { "type": "object", "required": ["id", "lineageId", "parentArtifactId", "rollbackOfArtifactId", "runId", "tenantId", "workspaceId", "userId", "type", "version", "content", "sourceProfileVersion", "matchResultVersion", "allowedClaimIds", "promptTemplateVersion", "modelIdentifier", "toolPolicyVersion", "generatedDiff", "sentenceClaims", "previewVersion", "approvalStatus", "createdAt", "updatedAt"], "properties": { "id": { "type": "string" }, "lineageId": { "type": "string" }, "parentArtifactId": { "type": ["string", "null"] }, "rollbackOfArtifactId": { "type": ["string", "null"] }, "runId": { "type": "string" }, "tenantId": { "type": "string" }, "workspaceId": { "type": "string" }, "userId": { "type": "string" }, "type": { "enum": ["tailored_cv", "outreach_draft", "seven_day_plan"] }, "version": { "type": "integer", "minimum": 1 }, "content": { "type": "string", "maxLength": 100000 }, "sourceProfileVersion": { "type": "integer" }, "matchResultVersion": { "type": "string" }, "allowedClaimIds": { "type": "array", "items": { "type": "string" } }, "promptTemplateVersion": { "type": "string" }, "modelIdentifier": { "type": "string" }, "toolPolicyVersion": { "type": "string" }, "generatedDiff": { "type": "string" }, "sentenceClaims": { "type": "array", "items": { "$ref": "#/components/schemas/ArtifactSentenceClaim" } }, "previewVersion": { "type": "string" }, "approvalStatus": { "enum": ["draft", "approved", "rejected", "expired"] }, "createdAt": { "type": "string", "format": "date-time" }, "updatedAt": { "type": "string", "format": "date-time" } } },
+      "ApprovalRequest": { "type": "object", "required": ["id", "tenantId", "workspaceId", "userId", "artifactId", "type", "status", "requestedAt"], "properties": { "id": { "type": "string" }, "tenantId": { "type": "string" }, "workspaceId": { "type": "string" }, "userId": { "type": "string" }, "artifactId": { "type": "string" }, "type": { "enum": ["profile_confirmation", "artifact_approval"] }, "status": { "enum": ["pending", "approved", "rejected"] }, "requestedAt": { "type": "string", "format": "date-time" }, "decidedAt": { "type": ["string", "null"], "format": "date-time" }, "reason": { "type": ["string", "null"] } } },
+      "ShortlistEntry": { "type": "object", "required": ["id", "tenantId", "workspaceId", "userId", "runId", "resultId", "status", "createdAt", "updatedAt"], "properties": { "id": { "type": "string" }, "tenantId": { "type": "string" }, "workspaceId": { "type": "string" }, "userId": { "type": "string" }, "runId": { "type": "string" }, "resultId": { "type": "string" }, "status": { "enum": ["saved", "rejected"] }, "reason": { "type": ["string", "null"] }, "createdAt": { "type": "string", "format": "date-time" }, "updatedAt": { "type": "string", "format": "date-time" } } },
+      "CvManualTarget": { "type": "object", "additionalProperties": false, "required": ["roleLabel", "companyName", "sourceUrl", "sourceText"], "properties": { "roleLabel": { "type": "string", "minLength": 2, "maxLength": 180 }, "companyName": { "type": ["string", "null"], "maxLength": 180 }, "sourceUrl": { "type": ["string", "null"], "format": "uri", "maxLength": 2000 }, "sourceText": { "type": "string", "minLength": 40, "maxLength": 30000 } } },
+      "CvTarget": { "type": "object", "additionalProperties": false, "required": ["type", "label", "roleLabel", "companyId", "companyName", "offerId", "matchResultId", "activityStatus", "opportunityStatement", "observedAt", "evidenceClaimIds", "unknowns", "sourceType", "sourceUrl", "sourceText", "requirements"], "properties": { "type": { "enum": ["none", "role", "active_offer", "spontaneous_company", "historical_offer", "unknown_company"] }, "label": { "type": "string" }, "roleLabel": { "type": ["string", "null"] }, "companyId": { "type": ["string", "null"] }, "companyName": { "type": ["string", "null"] }, "offerId": { "type": ["string", "null"] }, "matchResultId": { "type": ["string", "null"] }, "activityStatus": { "enum": ["confirmed", "observed", "historical", "unknown", "ambiguous"] }, "opportunityStatement": { "type": "string" }, "observedAt": { "type": ["string", "null"], "format": "date-time" }, "evidenceClaimIds": { "type": "array", "items": { "type": "string" } }, "unknowns": { "type": "array", "items": { "type": "string" } }, "sourceType": { "enum": ["market_evidence", "manual_job", "role_only"] }, "sourceUrl": { "type": ["string", "null"], "format": "uri" }, "sourceText": { "type": ["string", "null"] }, "requirements": { "type": "array", "maxItems": 40, "items": { "type": "object", "additionalProperties": false, "required": ["id", "label", "category", "coverage", "candidateClaimIds"], "properties": { "id": { "type": "string" }, "label": { "type": "string" }, "category": { "enum": ["skill", "experience", "qualification", "language", "tool", "other"] }, "coverage": { "enum": ["documented", "partial", "missing"] }, "candidateClaimIds": { "type": "array", "items": { "type": "string" } } } } } } },
+      "CvDocument": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["schemaVersion", "locale", "displayName", "headline", "headlineClaimIds", "contact", "sections", "page"],
+        "properties": {
+          "schemaVersion": { "const": "cv-document-v1" },
+          "locale": { "enum": ["fr-FR", "en-GB"] },
+          "displayName": { "type": "string" },
+          "headline": { "type": "string" },
+          "headlineClaimIds": { "type": "array", "items": { "type": "string" } },
+          "contact": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["email", "phone", "location", "links", "confirmed"],
+            "properties": {
+              "email": { "type": ["string", "null"] },
+              "phone": { "type": ["string", "null"] },
+              "location": { "type": ["string", "null"] },
+              "links": { "type": "array", "items": { "type": "object", "required": ["label", "url"], "properties": { "label": { "type": "string" }, "url": { "type": "string", "format": "uri" } } } },
+              "confirmed": { "type": "boolean" }
+            }
+          },
+          "sections": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 20,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["id", "type", "title", "subtitle", "date", "placement", "included", "order", "candidateClaimIds", "lines"],
+              "properties": {
+                "id": { "type": "string" },
+                "type": { "enum": ["summary", "experience", "skills", "tools", "languages", "education", "projects", "other"] },
+                "title": { "type": "string" },
+                "subtitle": { "type": ["string", "null"] },
+                "date": { "type": ["string", "null"] },
+                "placement": { "type": ["string", "null"], "enum": ["main", "sidebar", null] },
+                "included": { "type": "boolean" },
+                "order": { "type": "integer" },
+                "candidateClaimIds": { "type": "array", "items": { "type": "string" } },
+                "lines": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["id", "text", "candidateClaimIds", "targetRequirementIds", "status", "missingEvidence", "emphasis"],
+                    "properties": {
+                      "id": { "type": "string" },
+                      "text": { "type": "string", "maxLength": 2000 },
+                      "candidateClaimIds": { "type": "array", "items": { "type": "string" } },
+                      "targetRequirementIds": { "type": "array", "items": { "type": "string" } },
+                      "status": { "const": "supported" },
+                      "missingEvidence": { "type": "array", "items": { "type": "object", "additionalProperties": false, "required": ["question", "expectedType"], "properties": { "question": { "type": "string", "maxLength": 500 }, "expectedType": { "enum": ["object", "context", "scope", "method", "outcome"] } } } },
+                      "emphasis": { "enum": ["normal", "strong", "muted"] }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "page": { "type": "object", "additionalProperties": false, "required": ["format", "theme", "accent", "fontScale", "density", "showBranding"], "properties": { "format": { "const": "A4" }, "theme": { "enum": ["professional", "executive", "timeline", "minimal", "editorial", "essential", "modern", "classic"] }, "accent": { "enum": ["navy", "forest", "slate", "burgundy"] }, "fontScale": { "type": "number", "minimum": 0.85, "maximum": 1.2 }, "density": { "enum": ["comfortable", "compact"] }, "showBranding": { "type": "boolean", "default": false } } }
+        }
+      },
+      "CvAssessment": { "type": "object", "required": ["id", "ruleVersion", "preparationStatus", "integrityStatus", "dimensions", "prioritySuggestionIds", "blockingIssues", "warnings", "optionalAdvice", "assessedAt"], "properties": { "id": { "type": "string" }, "ruleVersion": { "type": "string" }, "preparationStatus": { "enum": ["to_structure", "improving", "to_verify", "ready_to_send"] }, "integrityStatus": { "enum": ["pending", "pass", "fail"] }, "dimensions": { "type": "object", "description": "Dimensions inspectables, jamais une probabilité d’embauche ni un jugement global." }, "prioritySuggestionIds": { "type": "array", "maxItems": 3, "items": { "type": "string" } }, "blockingIssues": { "type": "array", "items": { "type": "string" } }, "warnings": { "type": "array", "items": { "type": "string" } }, "optionalAdvice": { "type": "array", "items": { "type": "string" } }, "assessedAt": { "type": "string", "format": "date-time" } } },
+      "CvSuggestion": { "type": "object", "additionalProperties": false, "required": ["id", "tenantId", "workspaceId", "userId", "cvWorkspaceId", "sourceVariantId", "appliedVariantId", "targetSectionId", "priority", "kind", "status", "title", "problem", "before", "proposed", "reason", "benefit", "effort", "candidateClaimIds", "companyClaimIds", "ruleId", "ruleVersion", "applicable", "requiresClarification", "clarificationPrompt", "decidedAt", "createdAt"], "properties": { "id": { "type": "string" }, "tenantId": { "type": "string" }, "workspaceId": { "type": "string" }, "userId": { "type": "string" }, "cvWorkspaceId": { "type": "string" }, "sourceVariantId": { "type": "string" }, "appliedVariantId": { "type": ["string", "null"] }, "targetSectionId": { "type": "string" }, "priority": { "type": "integer", "minimum": 1, "maximum": 3 }, "kind": { "enum": ["reorder", "rewrite", "highlight", "clarification", "remove", "add_confirmed_claim"] }, "status": { "enum": ["open", "accepted", "modified", "rejected", "ignored"] }, "title": { "type": "string" }, "problem": { "type": "string" }, "before": { "type": "string" }, "proposed": { "type": "string" }, "reason": { "type": "string" }, "benefit": { "type": "string" }, "effort": { "enum": ["quick", "moderate", "clarify"] }, "candidateClaimIds": { "type": "array", "minItems": 1, "items": { "type": "string" } }, "companyClaimIds": { "type": "array", "items": { "type": "string" } }, "ruleId": { "type": "string" }, "ruleVersion": { "type": "string" }, "applicable": { "type": "boolean" }, "requiresClarification": { "type": "boolean" }, "clarificationPrompt": { "type": ["string", "null"] }, "decidedAt": { "type": ["string", "null"], "format": "date-time" }, "createdAt": { "type": "string", "format": "date-time" } } },
+      "TargetRoleSpec": { "type": "object", "required": ["id", "role", "mode", "companyId", "requirementIds", "createdAt"], "properties": { "id": { "type": "string" }, "role": { "type": "string" }, "mode": { "enum": ["general", "active_offer", "spontaneous_application"] }, "companyId": { "type": ["string", "null"] }, "requirementIds": { "type": "array", "items": { "type": "string" } }, "createdAt": { "type": "string", "format": "date-time" } } },
+      "CvPlan": { "type": "object", "required": ["id", "schemaVersion", "target", "headline", "summary", "experiences", "skills", "optionalSections", "excludedClaimIds", "createdAt"], "properties": { "id": { "type": "string" }, "schemaVersion": { "const": "cv-plan-v1" }, "target": { "$ref": "#/components/schemas/TargetRoleSpec" }, "headline": { "type": "object" }, "summary": { "type": "object" }, "experiences": { "type": "array", "items": { "type": "object" } }, "skills": { "type": "object" }, "optionalSections": { "type": "object" }, "excludedClaimIds": { "type": "array", "items": { "type": "string" } }, "createdAt": { "type": "string", "format": "date-time" } } },
+      "CvGeneratedBlock": { "type": "object", "additionalProperties": false, "required": ["blockId", "text", "candidateClaimIds", "targetRequirementIds", "status", "missingEvidence"], "properties": { "blockId": { "type": "string" }, "text": { "type": "string", "maxLength": 2000 }, "candidateClaimIds": { "type": "array", "minItems": 1, "items": { "type": "string" } }, "targetRequirementIds": { "type": "array", "items": { "type": "string" } }, "status": { "enum": ["supported", "rejected"] }, "missingEvidence": { "type": "array", "items": { "type": "object", "additionalProperties": false, "required": ["question", "expectedType"], "properties": { "question": { "type": "string" }, "expectedType": { "enum": ["object", "context", "scope", "method", "outcome"] } } } } } },
+      "CvIntegrityReport": { "type": "object", "required": ["id", "artifactType", "candidateProfileId", "candidateProfileVersion", "cvWorkspaceId", "variantId", "targetId", "usedClaimIds", "integrityStatus", "gates", "blockingIssues", "warnings", "checkedAt"], "properties": { "id": { "type": "string" }, "artifactType": { "const": "cv_integrity_report" }, "candidateProfileId": { "type": "string" }, "candidateProfileVersion": { "type": "integer", "minimum": 1 }, "cvWorkspaceId": { "type": "string" }, "variantId": { "type": "string" }, "targetId": { "type": "string" }, "usedClaimIds": { "type": "array", "items": { "type": "string" } }, "integrityStatus": { "enum": ["pass", "fail"] }, "gates": { "type": "array", "items": { "type": "object" } }, "blockingIssues": { "type": "array", "items": { "type": "string" } }, "warnings": { "type": "array", "items": { "type": "string" } }, "checkedAt": { "type": "string", "format": "date-time" } } },
+      "CvVariant": { "type": "object", "required": ["id", "tenantId", "workspaceId", "userId", "cvWorkspaceId", "lineageId", "parentVariantId", "rollbackOfVariantId", "name", "version", "target", "plan", "document", "assessment", "suggestionDecisions", "changeSummary", "approvalStatus", "immutable", "createdAt", "approvedAt"], "properties": { "id": { "type": "string" }, "tenantId": { "type": "string" }, "workspaceId": { "type": "string" }, "userId": { "type": "string" }, "cvWorkspaceId": { "type": "string" }, "lineageId": { "type": "string" }, "parentVariantId": { "type": ["string", "null"] }, "rollbackOfVariantId": { "type": ["string", "null"] }, "name": { "type": "string" }, "version": { "type": "integer", "minimum": 1 }, "target": { "$ref": "#/components/schemas/CvTarget" }, "plan": { "oneOf": [{ "$ref": "#/components/schemas/CvPlan" }, { "type": "null" }] }, "document": { "$ref": "#/components/schemas/CvDocument" }, "assessment": { "$ref": "#/components/schemas/CvAssessment" }, "suggestionDecisions": { "type": "array", "items": { "type": "object", "required": ["suggestionId", "status", "proposed"] } }, "changeSummary": { "type": "string" }, "approvalStatus": { "enum": ["draft", "approved", "superseded"] }, "immutable": { "const": true }, "createdAt": { "type": "string", "format": "date-time" }, "approvedAt": { "type": ["string", "null"], "format": "date-time" } } },
+      "CvWorkspace": { "type": "object", "required": ["id", "tenantId", "workspaceId", "userId", "candidateProfileId", "candidateProfileVersion", "productSpecId", "matchRunId", "matchResultId", "activeVariantId", "target", "status", "currentStep", "createdAt", "updatedAt", "retentionDeadline"], "properties": { "id": { "type": "string" }, "tenantId": { "type": "string" }, "workspaceId": { "type": "string" }, "userId": { "type": "string" }, "candidateProfileId": { "type": "string" }, "candidateProfileVersion": { "type": "integer" }, "productSpecId": { "type": ["string", "null"] }, "matchRunId": { "type": ["string", "null"] }, "matchResultId": { "type": ["string", "null"] }, "activeVariantId": { "type": ["string", "null"] }, "target": { "$ref": "#/components/schemas/CvTarget" }, "status": { "enum": ["onboarding", "active", "export_ready", "archived", "deleted"] }, "currentStep": { "enum": ["profile", "target", "cv", "ready"] }, "createdAt": { "type": "string", "format": "date-time" }, "updatedAt": { "type": "string", "format": "date-time" }, "retentionDeadline": { "type": "string", "format": "date-time" } } },
+      "CvExport": { "type": "object", "required": ["id", "artifactType", "tenantId", "workspaceId", "userId", "cvWorkspaceId", "variantId", "candidateProfileId", "candidateProfileVersion", "targetId", "usedClaimIds", "integrityReportId", "format", "delivery", "status", "integrityStatus", "validation", "storageRef", "createdAt", "expiresAt"], "properties": { "id": { "type": "string" }, "artifactType": { "const": "cv_export" }, "tenantId": { "type": "string" }, "workspaceId": { "type": "string" }, "userId": { "type": "string" }, "cvWorkspaceId": { "type": "string" }, "variantId": { "type": "string" }, "candidateProfileId": { "type": "string" }, "candidateProfileVersion": { "type": "integer", "minimum": 1 }, "targetId": { "type": "string" }, "usedClaimIds": { "type": "array", "items": { "type": "string" } }, "integrityReportId": { "type": "string" }, "format": { "enum": ["pdf", "docx", "text"] }, "delivery": { "enum": ["browser_print", "private_object"] }, "status": { "enum": ["prepared", "downloaded", "expired", "failed"] }, "integrityStatus": { "const": "pass" }, "validation": { "type": "object" }, "storageRef": { "type": ["string", "null"] }, "createdAt": { "type": "string", "format": "date-time" }, "expiresAt": { "type": "string", "format": "date-time" } } },
+      "CvWorkspaceBundle": { "type": "object", "required": ["workspace", "activeVariant", "variants", "suggestions", "exports"], "properties": { "workspace": { "$ref": "#/components/schemas/CvWorkspace" }, "activeVariant": { "oneOf": [{ "$ref": "#/components/schemas/CvVariant" }, { "type": "null" }] }, "variants": { "type": "array", "items": { "$ref": "#/components/schemas/CvVariant" } }, "suggestions": { "type": "array", "items": { "$ref": "#/components/schemas/CvSuggestion" } }, "exports": { "type": "array", "items": { "$ref": "#/components/schemas/CvExport" } }, "replayed": { "type": "boolean" } } },
+      "EmploymentApplicationStatus": { "enum": ["preparing", "ready", "sent", "interview", "offer", "rejected", "withdrawn"] },
+      "EmploymentApplication": { "type": "object", "additionalProperties": false, "required": ["id", "tenantId", "workspaceId", "userId", "cvWorkspaceId", "targetLabel", "roleLabel", "companyName", "sourceUrl", "status", "appliedAt", "nextActionAt", "note", "createdAt", "updatedAt"], "properties": { "id": { "type": "string" }, "tenantId": { "type": "string" }, "workspaceId": { "type": "string" }, "userId": { "type": "string" }, "cvWorkspaceId": { "type": "string" }, "targetLabel": { "type": "string", "maxLength": 300 }, "roleLabel": { "type": ["string", "null"], "maxLength": 180 }, "companyName": { "type": ["string", "null"], "maxLength": 240 }, "sourceUrl": { "type": ["string", "null"], "format": "uri" }, "status": { "$ref": "#/components/schemas/EmploymentApplicationStatus" }, "appliedAt": { "type": ["string", "null"], "format": "date-time" }, "nextActionAt": { "type": ["string", "null"], "format": "date-time" }, "note": { "type": ["string", "null"], "maxLength": 2000 }, "createdAt": { "type": "string", "format": "date-time" }, "updatedAt": { "type": "string", "format": "date-time" } } },
+      "EmploymentBillingEntitlement": { "type": "object", "additionalProperties": false, "required": ["id", "tenantId", "workspaceId", "userId", "plan", "status", "stripeCustomerId", "stripeSubscriptionId", "updatedAt"], "properties": { "id": { "type": "string" }, "tenantId": { "type": "string" }, "workspaceId": { "type": "string" }, "userId": { "type": "string" }, "plan": { "const": "pro" }, "status": { "enum": ["active", "inactive"] }, "stripeCustomerId": { "type": ["string", "null"] }, "stripeSubscriptionId": { "type": ["string", "null"] }, "updatedAt": { "type": "string", "format": "date-time" } } },
+      "EmploymentPublicOffer": { "type": "object", "additionalProperties": false, "required": ["available", "displayPrice", "amount", "currency", "interval", "intervalCount", "taxLabel"], "properties": { "available": { "type": "boolean" }, "displayPrice": { "type": ["string", "null"] }, "amount": { "type": ["number", "null"] }, "currency": { "type": ["string", "null"] }, "interval": { "oneOf": [{ "enum": ["day", "week", "month", "year"] }, { "type": "null" }] }, "intervalCount": { "type": ["integer", "null"], "minimum": 1 }, "taxLabel": { "oneOf": [{ "enum": ["TTC", "HT + taxes"] }, { "type": "null" }] } } },
+      "EmploymentAccount": { "type": "object", "additionalProperties": false, "required": ["authenticated", "mode", "plan", "billingConfigured", "billingMode", "canManageBilling", "offer"], "properties": { "authenticated": { "type": "boolean" }, "mode": { "type": "string" }, "plan": { "enum": ["free", "pro"] }, "billingConfigured": { "type": "boolean" }, "billingMode": { "enum": ["test", "live"] }, "canManageBilling": { "type": "boolean" }, "offer": { "$ref": "#/components/schemas/EmploymentPublicOffer" } } },
+      "BillingRedirect": { "type": "object", "additionalProperties": false, "required": ["id", "url"], "properties": { "id": { "type": "string" }, "url": { "type": "string", "format": "uri" } } },
+      "ArtifactPreviewResponse": { "type": "object", "required": ["artifact", "versions", "approvals", "preview"], "properties": { "artifact": { "$ref": "#/components/schemas/GeneratedArtifact" }, "versions": { "type": "array", "items": { "type": "object" } }, "approvals": { "type": "array", "items": { "$ref": "#/components/schemas/ApprovalRequest" } }, "preview": { "type": "object", "required": ["type", "content", "version", "printable"], "properties": { "type": { "type": "string" }, "content": { "type": "string" }, "version": { "type": "string" }, "printable": { "type": "boolean" } } } } },
+      "RunResponse": { "type": "object", "required": ["run", "results"], "properties": { "run": { "$ref": "#/components/schemas/MatchRun" }, "steps": { "type": "array", "items": { "type": "object" } }, "results": { "type": "array", "items": { "$ref": "#/components/schemas/MatchResult" } }, "sourceSnapshots": { "type": "array", "items": { "$ref": "#/components/schemas/SourceSnapshot" } }, "artifacts": { "type": "array", "items": { "$ref": "#/components/schemas/GeneratedArtifact" } }, "shortlist": { "type": "array", "items": { "$ref": "#/components/schemas/ShortlistEntry" } }, "replayed": { "type": "boolean" }, "nextStep": { "type": "string" } } }
+    }
+  }
+}

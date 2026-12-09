@@ -1,0 +1,233 @@
+{
+  "schemaVersion": "guad-taxonomy-snapshot-v1",
+  "snapshotId": "rome4-v61-guad-curated-2026-08-01",
+  "officialTaxonomy": {
+    "name": "Répertoire opérationnel des métiers et des emplois (ROME 4.0)",
+    "publisher": "France Travail",
+    "version": "ROME4-61-26M06",
+    "releaseNumber": 61,
+    "releaseDate": "2026-06-15",
+    "retrievedAt": "2026-08-01T00:00:00.000Z",
+    "datasetUpdatedAt": "2026-06-18",
+    "datasetUrl": "https://www.data.gouv.fr/datasets/repertoire-operationnel-des-metiers-et-des-emplois-rome",
+    "resourceId": "1c893376-8476-4262-9a0e-8df519883e1e",
+    "archiveUrl": "https://api.francetravail.fr/api-nomenclatureemploi/v1/open-data/json",
+    "archiveSha256": "0bfff103dfb91531d2fd109be8bcbe9398099b29fe50376c026ae506da791b80",
+    "archiveBytes": 5492023,
+    "license": "Licence Ouverte / Open Licence 2.0",
+    "licenseUrl": "https://www.etalab.gouv.fr/licence-ouverte-open-licence/"
+  },
+  "jobs": [
+    {
+      "code": "M1828",
+      "parentCode": "M1806",
+      "label": "Chef de projet / Cheffe de projet (Project Management Officer)",
+      "officialAliases": ["chef de projet pmo", "cheffe de projet pmo", "project management officer", "pmo"],
+      "candidateAliases": ["chef de projet", "cheffe de projet", "project manager", "gestion de projet", "coordinateur de projet", "coordinatrice de projet"],
+      "contextTerms": ["digital", "numérique", "informatique", "systèmes d'information", "gestion de projet", "coordination", "pilotage"]
+    },
+    {
+      "code": "M1718",
+      "parentCode": "M1705",
+      "label": "Chargé / Chargée de marketing digital",
+      "officialAliases": ["chargé de marketing digital", "chargée de marketing digital", "marketing digital"],
+      "candidateAliases": ["chef de projet digital", "cheffe de projet digital", "digital marketing", "responsable marketing digital"],
+      "contextTerms": ["marketing", "communication", "crm", "seo", "contenu", "campagne", "digital"]
+    },
+    {
+      "code": "E1112",
+      "parentCode": "E1103",
+      "label": "Chargé / Chargée de communication",
+      "officialAliases": ["chargé de communication", "chargée de communication"],
+      "candidateAliases": ["communication", "responsable communication", "chef de projet communication", "community manager"],
+      "contextTerms": ["communication", "contenu", "réseaux sociaux", "événementiel", "campagne"]
+    },
+    {
+      "code": "M1426",
+      "parentCode": "M1402",
+      "label": "Chief digital officer - Responsable de la transformation digitale",
+      "officialAliases": ["chief digital officer", "responsable de la transformation digitale"],
+      "candidateAliases": ["transformation digitale", "transformation numérique", "directeur digital", "directrice digitale"],
+      "contextTerms": ["transformation", "digital", "numérique", "conduite du changement", "stratégie"]
+    },
+    {
+      "code": "M1805",
+      "parentCode": "M1805",
+      "label": "Développeur / Développeuse informatique",
+      "officialAliases": ["développeur informatique", "développeuse informatique"],
+      "candidateAliases": ["développeur", "développeuse", "software developer", "développeur web", "développeuse web"],
+      "contextTerms": ["logiciel", "application", "web", "code", "programmation", "informatique"]
+    },
+    {
+      "code": "M1405",
+      "parentCode": "M1403",
+      "label": "Data scientist",
+      "officialAliases": ["data scientist"],
+      "candidateAliases": ["science des données", "scientifique des données"],
+      "contextTerms": ["data", "données", "statistique", "machine learning", "python"]
+    },
+    {
+      "code": "M1419",
+      "parentCode": "M1403",
+      "label": "Data analyst",
+      "officialAliases": ["data analyst"],
+      "candidateAliases": ["analyste de données", "analyste data"],
+      "contextTerms": ["data", "données", "tableau de bord", "reporting", "sql", "bi"]
+    },
+    {
+      "code": "M1811",
+      "parentCode": "M1802",
+      "label": "Data engineer",
+      "officialAliases": ["data engineer"],
+      "candidateAliases": ["ingénieur data", "ingénieure data", "ingénieur de données", "ingénieure de données"],
+      "contextTerms": ["data", "données", "etl", "pipeline", "sql", "cloud"]
+    },
+    {
+      "code": "M1707",
+      "parentCode": "M1707",
+      "label": "Responsable du développement commercial",
+      "officialAliases": ["responsable du développement commercial"],
+      "candidateAliases": ["business developer", "développement commercial", "commercial", "chargé d'affaires", "chargée d'affaires"],
+      "contextTerms": ["prospection", "vente", "client", "commercial", "négociation"]
+    },
+    {
+      "code": "M1202",
+      "parentCode": "M1202",
+      "label": "Auditeur comptable et financier / Auditrice comptable et financière",
+      "officialAliases": ["auditeur comptable et financier", "auditrice comptable et financière"],
+      "candidateAliases": ["audit financier", "auditeur", "auditrice"],
+      "contextTerms": ["audit", "finance", "comptabilité", "contrôle interne"]
+    },
+    {
+      "code": "M1203",
+      "parentCode": "M1203",
+      "label": "Comptable",
+      "officialAliases": ["comptable"],
+      "candidateAliases": ["assistant comptable", "assistante comptable", "aide comptable"],
+      "contextTerms": ["comptabilité", "facturation", "bilan", "écriture comptable"]
+    },
+    {
+      "code": "M1204",
+      "parentCode": "M1204",
+      "label": "Contrôleur / Contrôleuse de gestion",
+      "officialAliases": ["contrôleur de gestion", "contrôleuse de gestion"],
+      "candidateAliases": ["contrôle de gestion", "business controller"],
+      "contextTerms": ["budget", "reporting", "finance", "pilotage", "tableau de bord"]
+    },
+    {
+      "code": "M1501",
+      "parentCode": "M1501",
+      "label": "Assistant / Assistante Ressources Humaines (RH)",
+      "officialAliases": ["assistant ressources humaines", "assistante ressources humaines", "assistant rh", "assistante rh"],
+      "candidateAliases": ["ressources humaines", "gestionnaire rh"],
+      "contextTerms": ["rh", "ressources humaines", "administration du personnel"]
+    },
+    {
+      "code": "M1502",
+      "parentCode": "M1502",
+      "label": "Chargé / Chargée de recrutement",
+      "officialAliases": ["chargé de recrutement", "chargée de recrutement"],
+      "candidateAliases": ["recruteur", "recruteuse", "talent acquisition", "recrutement"],
+      "contextTerms": ["recrutement", "entretien", "candidat", "sourcing"]
+    },
+    {
+      "code": "K2101",
+      "parentCode": "K2101",
+      "label": "Conseiller consultant / Conseillère consultante en formation",
+      "officialAliases": ["conseiller consultant en formation", "conseillère consultante en formation"],
+      "candidateAliases": ["consultant formation", "consultante formation", "conseiller formation", "conseillère formation"],
+      "contextTerms": ["formation", "pédagogie", "compétences", "accompagnement"]
+    },
+    {
+      "code": "I1304",
+      "parentCode": "I1304",
+      "label": "Technicien / Technicienne de maintenance industrielle",
+      "officialAliases": ["technicien de maintenance industrielle", "technicienne de maintenance industrielle"],
+      "candidateAliases": ["technicien maintenance", "technicienne maintenance", "maintenance industrielle"],
+      "contextTerms": ["maintenance", "industrie", "diagnostic", "équipement"]
+    }
+  ],
+  "skills": [
+    {
+      "code": "404364",
+      "parentCode": "300488",
+      "label": "Piloter un projet (phases et équipe)",
+      "aliases": ["gestion de projet", "pilotage de projet", "piloter un projet", "project management"]
+    },
+    {
+      "code": "300440",
+      "parentCode": null,
+      "label": "Animer, coordonner une équipe",
+      "aliases": ["coordination", "coordination d'équipe", "animation d'équipe", "coordonner une équipe"]
+    },
+    {
+      "code": "300110",
+      "parentCode": null,
+      "label": "Mettre en oeuvre des actions de communication",
+      "aliases": ["communication", "communication opérationnelle", "actions de communication"]
+    },
+    {
+      "code": "122299",
+      "parentCode": "300386",
+      "label": "Elaborer une stratégie de marketing digital",
+      "aliases": ["marketing digital", "stratégie de marketing digital", "digital marketing"]
+    },
+    {
+      "code": "503548",
+      "parentCode": "300428",
+      "label": "Utiliser des logiciels de gestion de la relation client (CRM)",
+      "aliases": ["crm", "logiciel crm", "gestion de la relation client"]
+    },
+    {
+      "code": "300396",
+      "parentCode": null,
+      "label": "Développer et piloter un réseau d'organisations partenaires",
+      "aliases": ["partenaires", "suivi des partenaires", "réseau de partenaires", "partenariats"]
+    },
+    {
+      "code": "300452",
+      "parentCode": null,
+      "label": "Collecter et analyser des données, des informations",
+      "aliases": ["analyse de données", "analyser des données", "collecte de données", "data analysis"]
+    },
+    {
+      "code": "300371",
+      "parentCode": null,
+      "label": "Prospecter de nouveaux clients, de nouveaux marchés",
+      "aliases": ["prospection", "prospection commerciale", "développement de clientèle"]
+    },
+    {
+      "code": "300323",
+      "parentCode": null,
+      "label": "Elaborer, suivre et piloter un budget",
+      "aliases": ["gestion budgétaire", "suivi budgétaire", "pilotage budgétaire", "budget"]
+    },
+    {
+      "code": "121670",
+      "parentCode": "300125",
+      "label": "Alimenter un tableau de bord",
+      "aliases": ["tableau de bord", "reporting", "indicateurs de suivi"]
+    }
+  ],
+  "localExtensions": [
+    {
+      "code": "GUAD:project-operations-unresolved",
+      "label": "Projet et opérations — métier ROME à confirmer",
+      "aliases": ["opérations", "consultant", "consultante", "coordinateur", "coordinatrice"],
+      "reason": "Une famille transversale ne suffit pas à choisir une fiche ROME sans contexte métier."
+    },
+    {
+      "code": "GUAD:industry-technical-unresolved",
+      "label": "Industrie et technique — métier ROME à confirmer",
+      "aliases": ["industrie", "ingénieur", "ingénieure", "technicien", "technicienne", "btp", "construction"],
+      "reason": "Le secteur ou le niveau technique seul ne prouve pas un métier précis."
+    },
+    {
+      "code": "GUAD:cross-functional-unresolved",
+      "label": "Profil transversal à qualifier",
+      "aliases": [],
+      "reason": "Aucun rapprochement métier suffisamment spécifique n'a été établi."
+    }
+  ],
+  "localExtensionVersion": "guad-job-extensions-1.0.0"
+}

@@ -1,0 +1,62 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll, beforeEach, describe, expect, it } from "vitest";
+import { addProspect, closeProspectCrmDatabase, getProspect, getProspectCrmDatabase, listProspectActivities } from "./prospect-factory-crm-db";
+import { applyWebEnrichment, getWebEnrichment, queueWebEnrichment, searchWebEnrichment, workNextWebEnrichment } from "./prospect-web-enrichment";
+const directory = mkdtempSync(join(tmpdir(), "caraaios-adaptive-jobs-SIMULATION-"));
+const path = join(directory, "crm.sqlite");
+beforeEach(() => { closeProspectCrmDatabase(); process.env.PROSPECTS_CRM_DB_PATH = path; for (const suffix of ["", "-wal", "-shm"]) rmSync(path + suffix, { force: true }); });
+afterAll(() => { closeProspectCrmDatabase(); rmSync(directory, { recursive: true, force: true }); });
+const account = () => addProspect({ warehouseId: "manual:SIMULATION-jobs", snapshot: { dedupeKey: "siren:123456789", companyName: "SIMULATION Atelier des Iles", commercialName: "SIMULATION Atelier des Iles", country: "France", territory: "Guadeloupe", city: "Baie-Mahault", region: null, vertical: "Services", recordOrigin: "SIMULATION", sourceUrls: "", certification: "bronze", leadScore: 0, website: "https://atelier.example/" }, qualification: { notes: "Ma note manuelle" } });
+const html = '<h1>SIMULATION Atelier des Iles, Baie-Mahault SIREN 123456789</h1><meta name="description" content="SIMULATION Atelier des Iles fabrique des équipements industriels et accompagne les entreprises dans la maintenance de leurs installations."><a href="mailto:commercial@atelier.example">Service commercial</a>';
+const fetchPage = async (url: string) => ({ url, status: url.endsWith("robots.txt") ? 404 : 200, html: url.endsWith("robots.txt") ? "" : html });
+describe("durable enrichment work", () => {
+  it("keeps the job after database reopening, shares duplicate requests and only applies explicit validation", async () => {
+    const p = account(), run = queueWebEnrichment(p.id, { requestId: "SIMULATION-job" });
+    expect(run.state).toBe("queued"); expect(queueWebEnrichment(p.id, { requestId: "SIMULATION-job" }).id).toBe(run.id);
+    closeProspectCrmDatabase();
+    expect(getWebEnrichment(p.id)?.id).toBe(run.id);
+    await workNextWebEnrichment({ fetchPage, localSites: () => [] });
+    const result = getWebEnrichment(p.id)!;
+    expect(result.state).toBe("partial"); expect(result.coverage?.status).toBe("partial");
+    expect(getProspect(p.id)?.enrichment.email).toBeNull(); expect(listProspectActivities(p.id)).toHaveLength(0);
+    const ids = result.candidates.filter(c => c.field === "email" || c.field === "business").map(c => c.id);
+    expect(ids).toHaveLength(2);
+    const applied = applyWebEnrichment(p.id, { runId: run.id, candidateIds: ids, expectedVersion: p.version }, "DATA_ADMIN");
+    expect(applied.prospect?.enrichment.email).toBe("commercial@atelier.example");
+    expect(applied.prospect?.qualification.notes).toBe("Ma note manuelle");
+    expect(applied.prospect?.observations[0]?.statement).toContain("fabrique des équipements");
+    expect(applied.prospect?.researchSources[0]?.url).toBe("https://atelier.example/");
+    expect(applyWebEnrichment(p.id, { runId: run.id, candidateIds: ids, expectedVersion: p.version }, "DATA_ADMIN").idempotent).toBe(true);
+    expect(getProspect(p.id)?.observations).toHaveLength(1);
+  });
+  it("prevents two workers consuming the same account while a network read is in progress", async () => {
+    const p = account(); queueWebEnrichment(p.id, { requestId: "SIMULATION-concurrent" });
+    let release!: () => void, reached!: () => void;
+    const barrier = new Promise<void>(resolve => { release = resolve; }), started = new Promise<void>(resolve => { reached = resolve; });
+    const work = workNextWebEnrichment({ fetchPage: async url => { reached(); await barrier; return fetchPage(url); }, localSites: () => [] });
+    await started;
+    expect(await workNextWebEnrichment({ fetchPage, localSites: () => [] })).toEqual({ worked: false });
+    release(); await work;
+    expect(getWebEnrichment(p.id)?.state).toBe("partial");
+  });
+  it("reclaims an expired lease after interruption and caps repeated restarts", async () => {
+    const p = account(), run = queueWebEnrichment(p.id, { requestId: "SIMULATION-resume" });
+    run.state = "running"; run.createdAt = new Date(Date.now() - 900000).toISOString(); run.progress!.updatedAt = run.createdAt;
+    getProspectCrmDatabase().prepare("UPDATE prospect_web_enrichment_runs SET payload_json=?,lease_token='dead',lease_until=?,attempts=1 WHERE id=?").run(JSON.stringify(run), run.createdAt, run.id);
+    expect(getWebEnrichment(p.id)?.state).toBe("queued");
+    await workNextWebEnrichment({ fetchPage, localSites: () => [] });
+    expect(getWebEnrichment(p.id)?.state).toBe("partial");
+    const finished = getWebEnrichment(p.id)!; finished.state = "running"; finished.progress!.updatedAt = run.createdAt;
+    getProspectCrmDatabase().prepare("UPDATE prospect_web_enrichment_runs SET payload_json=? WHERE id=?").run(JSON.stringify(finished), run.id);
+    expect(getWebEnrichment(p.id)?.state).toBe("failed");
+  });
+  it("does not apply a disputed proposal even if a client bypasses the selector", async () => {
+    const p = account(), run = await searchWebEnrichment(p.id, { requestId: "SIMULATION-dispute" }, { fetchPage, localSites: () => [] });
+    const email = run.candidates.find(c => c.field === "email")!; email.disputed = true;
+    getProspectCrmDatabase().prepare("UPDATE prospect_web_enrichment_runs SET payload_json=? WHERE id=?").run(JSON.stringify(run), run.id);
+    expect(() => applyWebEnrichment(p.id, { runId: run.id, candidateIds: [email.id], expectedVersion: p.version }, "DATA_ADMIN")).toThrow(/contradictoires/);
+    expect(getProspect(p.id)?.enrichment.email).toBeNull();
+  });
+});

@@ -1,0 +1,177 @@
+.searchSection, .history {
+  min-width: 0;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.searchSection {
+  margin-top: 16px;
+  border-top: 1px solid var(--line, #dce5ef);
+  padding-top: 14px;
+}
+
+.searchSection > summary, .searchSection > summary > span, .secondary {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.searchSection > summary {
+  justify-content: space-between;
+  list-style: none;
+  font-size: .82rem;
+  font-weight: 700;
+  cursor: pointer;
+  min-height: 32px;
+}
+
+.searchSection[open] > summary > svg:last-child { transform: rotate(180deg); }
+.searchSection > summary::-webkit-details-marker { display: none; }
+.searchSection :is(button, a, select, summary, input):focus-visible {
+  outline: 2px solid #526dc1;
+  outline-offset: 2px;
+}
+
+.history {
+  border: 1px solid #dce5ef;
+  border-radius: 12px;
+  background: #fff;
+  padding: 13px;
+}
+
+.heading, .tools, .pagination {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.heading h3, .heading p, .muted, .error { margin: 0; }
+.heading h3 { font-size: 1rem; }
+.heading p { margin-top: 3px; }
+.heading p, .heading a, .muted, .error {
+  font-size: .79rem;
+}
+.muted, .heading p { color: #546681; }
+.searchSection > .muted { margin: 8px 0; }
+.error {
+  background: #fff3e8;
+  color: #853d25;
+  border-radius: 8px;
+  padding: 8px;
+  margin: 8px 0;
+}
+
+.criteria, .results {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.criteria { margin: 12px 0; }
+.criteria .wide { grid-column: 1 / -1; }
+.results { grid-template-columns: minmax(0, 1fr); margin-top: 16px; }
+
+.criteria label, .results label {
+  display: grid;
+  min-width: 0;
+  gap: 4px;
+  font-size: .76rem;
+  font-weight: 650;
+  color: #405573;
+}
+.criteria p {
+  margin: -5px 0 0;
+  font-size: .73rem;
+  color: #546681;
+}
+.criteria input:not([type="number"]), .criteria input[type="number"], .criteria select, .results select {
+  box-sizing: border-box;
+  min-width: 0;
+  width: 100%;
+  min-height: 38px;
+  color: #17243f;
+  border: 1px solid #d2deeb;
+  border-radius: 8px;
+  padding: 6px 8px;
+  background: #fff;
+}
+.primary, .secondary, .subtle {
+  border: 1px solid #d2deeb;
+  border-radius: 8px;
+  padding: 6px 9px;
+  text-align: left;
+  background: #fff;
+  color: #263d5e;
+  cursor: pointer;
+  font-size: .8rem;
+  font-weight: 650;
+}
+.primary {
+  justify-self: start;
+  grid-column: 1 / -1;
+  min-height: 40px;
+  padding: 8px 12px;
+  background: #eaf3ed;
+  color: #1f5142;
+  border-color: #cbded1;
+}
+.subtle {
+  border: 0;
+  padding: 2px;
+  background: transparent;
+  text-decoration: underline;
+}
+
+.historyList, .companies {
+  display: grid;
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.historyList { margin-top: 9px; }
+.historyList li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(285px, 1.8fr);
+  align-items: center;
+  gap: 10px;
+}
+.historyList li, .companies li {
+  padding: 8px 0;
+  border-top: 1px solid #e4ebf3;
+}
+.historyLabel, .company { display: grid; min-width: 0; gap: 2px; font-size: .8rem; }
+.historyLabel small, .company small { color: #546681; }
+.company a { color: #28498a; }
+.companies li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 8px;
+}
+.tools { align-items: flex-end; }
+.tools label { flex: 1 1 145px; }
+.pagination { align-items: center; font-size: .75rem; }
+
+.counters {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  margin: 0;
+}
+.counters div {
+  display: grid;
+  align-content: start;
+  gap: 4px;
+  min-width: 0;
+  background: #f5f8fc;
+  padding: 7px 8px;
+  border-radius: 7px;
+}
+.counters dt { font-size: .72rem; color: #405573; }
+.counters dd { font-size: .89rem; font-weight: 700; margin: 0; font-variant-numeric: tabular-nums; }
+
+@media (max-width: 680px) {
+  .historyList li { grid-template-columns: minmax(0, 1fr); }
+  .counters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

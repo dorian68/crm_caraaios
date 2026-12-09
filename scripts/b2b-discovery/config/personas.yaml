@@ -1,0 +1,89 @@
+version: 1
+selection_policy: keep_all_received_profiles_with_uncertainties
+
+# Filters restrict the provider search, never remove profiles after receipt.
+# Default titles cover both historical campaigns and their Operations/IT partners.
+discovery:
+  provider: scrapeforge
+  mode: personas
+  job_titles:
+    - Key Account Manager
+    - Account Manager
+    - Responsable grands comptes
+    - Directeur grands comptes
+    - Channel Manager
+    - Partner Manager
+    - Responsable partenariats
+    - Head of Partnerships
+    - Customer Success Manager
+    - Head of Customer Success
+    - Customer Success Director
+    - Finance Manager
+    - Head of Finance
+    - Finance Director
+    - Directeur financier
+    - DAF
+    - Responsable contrôle de gestion
+    - Financial Controller
+    - FP&A Manager
+    - Operations Manager
+    - Head of Operations
+    - Responsable opérations
+    - Sales Operations
+    - Revenue Operations
+    - Head of Data
+    - Business Intelligence Manager
+    - Reporting Manager
+  locations: []
+  function_ids: []
+  seniority_ids: []
+  max_profiles_per_company: 100
+  start_page: 1
+  take_pages: 4
+  max_charge_per_company_usd: 0.50
+  profile_price_per_1000_usd: 4.0
+  actor_start_price_usd: 0.02
+
+# These are role candidates, not confirmed buying commitments.
+personas:
+  finance_decision_maker:
+    campaign: A
+    buying_role: DECISION_MAKER
+    base_score: 91
+    terms: [CFO, chief financial officer, DAF, directeur financier, directrice financière, directeur administratif et financier, directeur administratif financier, directeur administratif financier et systèmes, head of finance, finance director, director of finance, VP finance, responsable administratif et financier]
+    functions: [finance, accounting]
+    seniorities: [cxo, vp, director, head, manager]
+  finance_champion:
+    campaign: A
+    buying_role: CHAMPION
+    base_score: 86
+    terms: [finance manager, financial controller, business controller, contrôle de gestion, controle de gestion, contrôleur de gestion, controlleur de gestion, consolidation, FP&A, finance transformation, transformation finance, finance et operations, finance and operations, reporting financier, head of reporting]
+  finance_user:
+    campaign: A
+    buying_role: END_USER
+    base_score: 56
+    terms: [comptable, accountant, accounting, financial analyst, analyste financier, credit controller]
+  partnerships_champion:
+    campaign: B
+    buying_role: CHAMPION
+    base_score: 88
+    terms: [key account manager, KAM, account manager, channel manager, partner manager, partnership manager, responsable partenariats, responsable grands comptes, customer success manager, customer success lead, retail account manager]
+  partnerships_sponsor:
+    campaign: B
+    buying_role: DECISION_MAKER
+    base_score: 82
+    terms: [head of partnerships, director of partnerships, director of global partnerships, directeur partenariats, directrice partenariats, directeur grands comptes, directrice grands comptes, head of channel, channel director, head of customer success, customer success director, sales director, directeur commercial]
+  operations_champion:
+    campaign: transversal
+    buying_role: CHAMPION
+    base_score: 80
+    terms: [operations manager, head of operations, responsable opérations, responsable operations, sales operations, revenue operations, business operations, reporting manager, operations lead, delivery manager, chef de projet]
+  it_data_gatekeeper:
+    campaign: transversal
+    buying_role: GATEKEEPER
+    base_score: 70
+    terms: [head of data, chief data officer, CDO, chief information officer, CIO, DSI, data engineering, analytics engineer, business intelligence, BI manager, directeur systèmes, directeur systemes, data architect, responsable informatique]
+
+llm:
+  batch_size: 40
+  # Used only with --llm. Model and token rates come from the local environment.

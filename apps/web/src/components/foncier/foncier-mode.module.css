@@ -1,0 +1,12 @@
+.switch { position: absolute; top: 16px; left: 16px; z-index: 12; width: min(354px, calc(100vw - 32px)); padding: 4px; display: flex; gap: 4px; border: 1px solid var(--line); border-radius: 9px; background: var(--panel-solid); box-shadow: var(--shadow); }
+.switch button { min-height: 36px; flex: 1; display: flex; align-items: center; justify-content: center; gap: 7px; padding: 7px 10px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); font: inherit; font-size: .8rem; font-weight: 700; cursor: pointer; }
+.switch button[aria-pressed="true"] { background: var(--brand-strong); color: var(--panel-solid); }
+.switch button:focus-visible { outline: 3px solid #7bb7cb; outline-offset: 2px; }
+.withMode :global(.toolbar) { top: 74px; max-height: calc(100% - 90px); }
+.withMode :global(.open-explorer-button) { top: 76px; }
+@media (max-width: 760px) {
+  .switch { top: 10px; left: 10px; right: 10px; width: auto; }
+  .switch button { min-height: 36px; font-size: .77rem; }
+  .withMode :global(.toolbar) { top: 64px; max-height: min(49vh, 430px); }
+  .withMode :global(.open-explorer-button) { top: 66px; }
+}

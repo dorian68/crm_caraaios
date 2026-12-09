@@ -1,0 +1,365 @@
+import "server-only";
+
+import { createHash, randomUUID } from "node:crypto";
+import { existsSync, statSync } from "node:fs";
+import { resolve } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { getProspectByFrenchIdentity } from "./prospect-factory-crm-db";
+import {
+  createSourcingRunSchema,
+  type CreateSourcingRun,
+  type SourcingClassification,
+  type SourcingEntry,
+  type SourcingPage,
+  type SourcingReason,
+  type SourcingRequest,
+  type SourcingRun,
+  type SourcingSource,
+  type SourcingTerritory,
+} from "./prospect-sourcing-contract";
+import { sourcingDb, sourcingWrite } from "./prospect-sourcing-db";
+
+const sourcePageSize = 750;
+const sireneUrl = "https://www.data.gouv.fr/datasets/base-sirene-des-entreprises-et-de-leurs-etablissements-siren-siret";
+const annuaireUrl = "https://annuaire-entreprises.data.gouv.fr";
+const bands: Record<string, [number, number | null]> = {
+  "00": [0, 0],
+  "01": [1, 2],
+  "02": [3, 5],
+  "03": [6, 9],
+  "11": [10, 19],
+  "12": [20, 49],
+  "21": [50, 99],
+  "22": [100, 199],
+  "31": [200, 249],
+  "32": [250, 499],
+  "41": [500, 999],
+  "42": [1000, 1999],
+  "51": [2000, 4999],
+  "52": [5000, 9999],
+  "53": [10000, null],
+};
+type StoredRun = {
+  id: string;
+  request_json: string;
+  source_json: string;
+  source_fingerprint: string;
+  state: SourcingRun["state"];
+  scan_cursor: string;
+  created_at: string;
+  updated_at: string;
+  background_error: string | null;
+};
+type Candidate = {
+  siren: string;
+  siret: string;
+  companyName: string;
+  city: string;
+  territory: SourcingTerritory;
+  establishmentCount: number;
+  activityCode: string | null;
+  establishmentActivityCode: string | null;
+  band: string | null;
+  year: number | null;
+  referenceDate: string | null;
+};
+type StoredEntry = Omit<SourcingEntry, "crmCompanyId" | "companyInput">;
+
+export class SourcingError extends Error {
+  constructor(
+    message: string,
+    public readonly code: string,
+    public readonly status: number,
+  ) {
+    super(message);
+  }
+}
+
+function getRunRow(id: string) {
+  const row = sourcingDb().prepare("SELECT * FROM prospect_sourcing_runs WHERE id=?")
+    .get(id) as StoredRun | undefined;
+  if (!row) throw new SourcingError("Recherche introuvable.", "SOURCING_NOT_FOUND", 404);
+  return row;
+}
+
+function mapRun(row: StoredRun): SourcingRun {
+  const counts = { target: 0, surplus: 0, outside: 0, uncertain: 0, total: 0 };
+  const rows = sourcingDb().prepare(`SELECT classification, COUNT(*) AS count
+    FROM prospect_sourcing_entries WHERE run_id=? GROUP BY classification`).all(row.id) as
+    Array<{ classification: SourcingClassification; count: number }>;
+  for (const { classification, count } of rows) {
+    counts[classification] = count;
+    counts.total += count;
+  }
+  return {
+    id: row.id,
+    request: JSON.parse(row.request_json) as SourcingRequest,
+    state: row.state,
+    source: JSON.parse(row.source_json) as SourcingSource,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    counts,
+    targetReached: row.state === "target_reached",
+    ...(row.background_error ? {backgroundError:row.background_error} : {}),
+  };
+}
+
+/** Un millésime légal stable pour toute la recherche, également lors d’une reprise. */
+function openRegistry(territory: SourcingRequest["territory"]) {
+  const roots = [process.cwd(), resolve(process.cwd(), "../..")];
+  const regional = [
+    process.env.ANTILLES_GUYANE_ENTERPRISE_DB_PATH,
+    ...roots.map((root) => resolve(root, "data/antilles-guyane-enterprises.sqlite")),
+  ];
+  const guadeloupe = [
+    process.env.GUADELOUPE_DB_PATH,
+    ...roots.map((root) => resolve(root, "data/guadeloupe-enterprises.sqlite")),
+  ];
+  const path = [...regional, ...(territory === "971" ? guadeloupe : [])]
+    .find((candidate): candidate is string => Boolean(candidate && existsSync(candidate)));
+  if (!path) {
+    throw new SourcingError("Le stock Sirene des territoires sélectionnés est indisponible.", "SOURCING_SOURCE_UNAVAILABLE", 503);
+  }
+  const stats = statSync(path);
+  const db = new DatabaseSync(path, { readOnly: true });
+  try {
+    const metadata = Object.fromEntries(db.prepare("SELECT key, value FROM metadata").all()
+      .map((row) => [String(row.key), String(row.value)]));
+    const source: SourcingSource = {
+      name: metadata.source || "Stock Sirene Insee",
+      url: metadata.source_url?.startsWith("https://") ? metadata.source_url : sireneUrl,
+      referenceDate: metadata.source_reference_date || null,
+      retrievedAt: metadata.retrieved_at || null,
+    };
+    const fingerprint = createHash("sha256").update(JSON.stringify([
+      resolve(path), stats.ino, stats.size, stats.mtimeMs, source,
+    ])).digest("hex");
+    return { db, source, fingerprint };
+  } catch (error) {
+    db.close();
+    throw error;
+  }
+}
+
+function registryPage(db: DatabaseSync, request: SourcingRequest, after: string) {
+  const territories = request.territory === "all" ? ["971", "972", "973"] : [request.territory];
+  const codePatterns = request.activityCodes.map((code) => /^[0-9]{4}[A-Z]$/.test(code) ? code : `${code}%`);
+  const matches = (column: string) => codePatterns.map(() => `REPLACE(UPPER(${column}),'.','') LIKE ?`).join(" OR ");
+  const localOrder = codePatterns.length ? `CASE WHEN ${matches("local.naf_code")} THEN 0 ELSE 1 END,` : "";
+  const selection = codePatterns.length ? `AND (${matches("c.primary_activity")} OR ${matches("e.naf_code")})` : "";
+  const sql = `
+    SELECT c.siren, e.siret, c.legal_name AS companyName, e.commune AS city,
+      SUBSTR(e.commune_code,1,3) AS territory, c.primary_activity AS activityCode,
+      e.naf_code AS establishmentActivityCode, c.workforce_band AS band,
+      c.workforce_year AS year, c.source_reference_date AS referenceDate,
+      (SELECT COUNT(*) FROM establishments available WHERE available.siren=c.siren
+        AND available.administrative_status='A' AND available.diffusion_status='O') AS establishmentCount
+    FROM companies c
+    JOIN establishments e ON e.id=(
+      SELECT local.id FROM establishments local
+      WHERE local.siren=c.siren AND local.administrative_status='A' AND local.diffusion_status='O'
+        AND SUBSTR(local.commune_code,1,3) IN (${territories.map(() => "?").join(",")})
+      ORDER BY ${localOrder} local.is_head_office DESC, local.siret LIMIT 1
+    )
+    WHERE c.siren>? AND c.administrative_status='A' AND c.diffusion_status='O' ${selection}
+    ORDER BY c.siren
+    LIMIT ?
+  `;
+  return db.prepare(sql).all(
+    ...territories, ...codePatterns, after, ...codePatterns, ...codePatterns, sourcePageSize,
+  ) as Candidate[];
+}
+
+function classify(candidate: Candidate, request: SourcingRequest, hasRoom: boolean): StoredEntry {
+  const range = candidate.band ? bands[candidate.band] : undefined;
+  const activity = candidate.activityCode?.toUpperCase().replace(".", "");
+  const reasons: SourcingReason[] = [];
+  if (request.activityCodes.length) {
+    if (!activity || !/^\d{4}[A-Z]$/.test(activity) || activity === "0000Z") reasons.push("activity_missing");
+    else if (!request.activityCodes.some((code) => activity.startsWith(code))) reasons.push("activity_outside");
+  }
+  if (request.employeeMin !== undefined || request.employeeMax !== undefined) {
+    const lower = request.employeeMin ?? 0;
+    const upper = request.employeeMax ?? Infinity;
+    if (!range) reasons.push("workforce_unknown");
+    else {
+      const [minimum, maximum] = range;
+      const rangeUpper = maximum ?? Infinity;
+      if (rangeUpper < lower || minimum > upper) reasons.push("workforce_outside");
+      else if (minimum < lower || rangeUpper > upper) reasons.push("workforce_overlap");
+    }
+  }
+  let classification: SourcingClassification;
+  if (reasons.includes("activity_outside") || reasons.includes("workforce_outside")) classification = "outside";
+  else if (reasons.length) classification = "uncertain";
+  else if (hasRoom) {
+    classification = "target";
+    reasons.push("criteria_met");
+  } else {
+    classification = "surplus";
+    reasons.push("criteria_met", "target_quota_met");
+  }
+  return {
+    siren: candidate.siren,
+    siret: candidate.siret,
+    companyName: candidate.companyName,
+    city: candidate.city,
+    territory: candidate.territory,
+    establishmentCount: candidate.establishmentCount,
+    establishmentCountScope: "registry_coverage",
+    classification,
+    reasonCodes: reasons,
+    activityCode: candidate.activityCode,
+    establishmentActivityCode: candidate.establishmentActivityCode,
+    workforce: {
+      band: candidate.band,
+      minimum: range?.[0] ?? null,
+      maximum: range?.[1] ?? null,
+      year: candidate.year,
+      scope: "legal_unit",
+    },
+    sourceUrl: `${annuaireUrl}/entreprise/${candidate.siren}`,
+    establishmentSourceUrl: `${annuaireUrl}/etablissement/${candidate.siret}`,
+    referenceDate: candidate.referenceDate,
+  };
+}
+
+function advanceLocked(row: StoredRun, registry: ReturnType<typeof openRegistry>): SourcingRun {
+  const run = mapRun(row);
+  if (run.state !== "running") return run;
+  if (row.source_fingerprint !== registry.fingerprint) {
+    throw new SourcingError("Le stock Sirene a changé depuis le lancement. Créez une nouvelle recherche pour ce millésime.", "SOURCING_SOURCE_CHANGED", 409);
+  }
+  const candidates = registryPage(registry.db, run.request, row.scan_cursor);
+  const insert = sourcingDb().prepare("INSERT INTO prospect_sourcing_entries(run_id,siren,classification,evidence_json) VALUES(?,?,?,?)");
+  let included = run.counts.target;
+  for (const candidate of candidates) {
+    const entry = classify(candidate, run.request, included < run.request.targetCount);
+    if (entry.classification === "target") included += 1;
+    insert.run(run.id, entry.siren, entry.classification, JSON.stringify(entry));
+  }
+  const state = included >= run.request.targetCount ? "target_reached" :
+    candidates.length < sourcePageSize ? "exhausted" : "running";
+  sourcingDb().prepare("UPDATE prospect_sourcing_runs SET state=?,scan_cursor=?,updated_at=?,background_error=NULL WHERE id=?")
+    .run(state, candidates.at(-1)?.siren ?? row.scan_cursor, new Date().toISOString(), run.id);
+  return mapRun(getRunRow(run.id));
+}
+
+/** Enregistre preuves, pagination et compteurs dans la même transaction. */
+export function createSourcingRun(raw: CreateSourcingRun): SourcingRun {
+  const input = createSourcingRunSchema.parse(raw);
+  const db = sourcingDb();
+  const request = JSON.stringify(input.request);
+  return sourcingWrite(() => {
+    const prior = db.prepare("SELECT * FROM prospect_sourcing_runs WHERE idempotency_key=?")
+      .get(input.idempotencyKey) as StoredRun | undefined;
+    if (prior) {
+      if (prior.request_json !== request) {
+        throw new SourcingError("Cette clé a déjà servi pour d’autres critères.", "SOURCING_IDEMPOTENCY_CONFLICT", 409);
+      }
+      return mapRun(prior);
+    }
+    const registry = openRegistry(input.request.territory);
+    try {
+      const id = randomUUID();
+      const now = new Date().toISOString();
+      db.prepare(`INSERT INTO prospect_sourcing_runs(id,idempotency_key,request_json,source_json,source_fingerprint,state,created_at,updated_at)
+        VALUES(?,?,?,?,?,'running',?,?)`).run(id, input.idempotencyKey, request, JSON.stringify(registry.source), registry.fingerprint, now, now);
+      return advanceLocked(getRunRow(id), registry);
+    } finally {
+      registry.db.close();
+    }
+  });
+}
+
+export function advanceSourcingRun(id: string): SourcingRun {
+  return sourcingWrite(() => {
+    const row = getRunRow(id);
+    if (row.state !== "running") return mapRun(row);
+    const registry = openRegistry((JSON.parse(row.request_json) as SourcingRequest).territory);
+    try {
+      return advanceLocked(row, registry);
+    } finally {
+      registry.db.close();
+    }
+  });
+}
+
+function nextBackgroundRun() {
+  return sourcingDb().prepare(`SELECT id FROM prospect_sourcing_runs
+    WHERE state='running' AND background_error IS NULL ORDER BY updated_at,id LIMIT 1`).get();
+}
+
+export function hasPendingSourcingWork() {
+  return Boolean(nextBackgroundRun());
+}
+
+export function advancePendingSourcing() {
+  const pending = nextBackgroundRun();
+  if (!pending) return false;
+  try {
+    advanceSourcingRun(String(pending.id));
+  } catch (error) {
+    if (!(error instanceof SourcingError)) throw error;
+    sourcingDb().prepare(`UPDATE prospect_sourcing_runs SET background_error=?
+      WHERE id=? AND state='running'`).run(error.message,pending.id);
+  }
+  return true;
+}
+
+export function listSourcingRuns(limit = 100, before?: SourcingRun) {
+  const db = sourcingDb();
+  const rows = before
+    ? db.prepare(`SELECT * FROM prospect_sourcing_runs WHERE (created_at,id)<(?,?)
+        ORDER BY created_at DESC,id DESC LIMIT ?`).all(before.createdAt, before.id, limit + 1)
+    : db.prepare("SELECT * FROM prospect_sourcing_runs ORDER BY created_at DESC,id DESC LIMIT ?").all(limit + 1);
+  const runs = (rows as StoredRun[]).slice(0, limit).map(mapRun);
+  return { runs, nextCursor: rows.length > limit ? runs.at(-1)?.id ?? null : null };
+}
+
+export function getSourcingRun(id: string) {
+  return mapRun(getRunRow(id));
+}
+
+function hydrateEntry(id: string, value: string): SourcingEntry {
+  const entry = JSON.parse(value) as StoredEntry;
+  const crmCompanyId = getProspectByFrenchIdentity(entry.siren)?.id ?? null;
+  return {
+    ...entry,
+    crmCompanyId,
+    companyInput: {
+      ...(crmCompanyId ? { companyId: crmCompanyId } : {}),
+      companyName: entry.companyName,
+      country: "France",
+      registrySiren: entry.siren,
+      sourcingRunId: id,
+    },
+  };
+}
+
+export function getSourcingPage(id: string, page: SourcingPage) {
+  const run = getSourcingRun(id);
+  const args = page.classification
+    ? [id, page.after ?? "", page.classification, page.limit + 1]
+    : [id, page.after ?? "", page.limit + 1];
+  const rows = sourcingDb().prepare(`SELECT evidence_json, siren FROM prospect_sourcing_entries
+    WHERE run_id=? AND siren>? ${page.classification ? "AND classification=?" : ""} ORDER BY siren LIMIT ?`)
+    .all(...args) as Array<{ evidence_json: string; siren: string }>;
+  const selected = rows.slice(0, page.limit);
+  return {
+    run,
+    entries: selected.map((row) => hydrateEntry(id, row.evidence_json)),
+    nextCursor: rows.length > page.limit ? selected.at(-1)?.siren ?? null : null,
+  };
+}
+
+export function assertSourcingQualificationInput(runId: string, siren: string): SourcingEntry {
+  getRunRow(runId);
+  const row = sourcingDb().prepare(`SELECT evidence_json FROM prospect_sourcing_entries
+    WHERE run_id=? AND siren=? AND classification IN ('target','surplus')`)
+    .get(runId, siren) as { evidence_json: string } | undefined;
+  if (!row) {
+    throw new SourcingError("Ce SIREN ne répond pas aux critères du lot de sourcing.", "SOURCING_INELIGIBLE_ACCOUNT", 422);
+  }
+  return hydrateEntry(runId, row.evidence_json);
+}

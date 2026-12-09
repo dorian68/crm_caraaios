@@ -1,0 +1,29 @@
+# Sourcing et préparation des lots Caraaios
+
+## Parcours
+
+**Prospects → Outils → Préparer un lot** donne accès à la sélection CRM, à l’import CSV et au sourcing territorial. La préparation utilise l’orchestrateur de qualification existant. Les recherches, preuves et reçus sont enregistrés pour permettre la reprise par compte. Les cartes signées se consultent dans le matching, onglet **À revoir**, depuis le lot. La préparation n’appelle aucune route d’envoi ou de programmation.
+
+## Collecte et conservation
+
+Le sourcing lit le stock local Sirene des Antilles et de la Guyane. Il compte les entreprises par SIREN, utilise le code APE de l’unité légale pour la cible et conserve le SIRET et l’activité de l’établissement local dans la preuve. Le filtre géographique porte sur la présence d’un établissement actif et diffusible dans le territoire.
+
+Une tranche d’effectif entièrement comprise entre les bornes demandées est éligible. Une tranche qui chevauche une borne ou un effectif absent reste à vérifier. Le millésime d’effectif et la date du stock sont conservés séparément. Tous les SIREN rencontrés dans les pages lues sont historisés, avec leur activité, leur territoire, leurs preuves et le motif de classement. Le système termine la page qui atteint le quota pour conserver les résultats supplémentaires qui y figurent.
+
+Dans **Pilotage prospection**, la collecte affiche l’objectif, les cibles retenues, les entreprises éligibles en plus, les dossiers à vérifier et les résultats hors critères. Le détail reste paginé et consultable. Ces volumes décrivent les données collectées. Les résultats commerciaux entrent dans le suivi quand une activité effective est enregistrée.
+
+## Utilisation par API
+
+Les routes partagent l’authentification et les contrôles d’origine du CRM.
+
+1. `POST /api/prospect-factory/crm/sourcing` enregistre une demande par clé d’idempotence. Par exemple, `{"idempotencyKey":"agro-971-v1","request":{"name":"Agriculture et agroalimentaire","territory":"971","activityCodes":["01","10","46.2","46.3"],"employeeMin":1,"employeeMax":49,"targetCount":500}}`.
+2. `GET /api/prospect-factory/crm/sourcing/{id}` expose les compteurs et les entrées. Les filtres `classification` et `after` permettent de traverser l’historique. `POST .../{id}/advance` reprend une page. Le worker local peut poursuivre la collecte sans garder l’onglet ouvert, tant que le serveur CRM reste actif.
+3. `POST .../{id}/prepare` met en file la sélection du run terminé. Le corps accepte `idempotencyKey`, `includeSurplus`, `maxCompanies`, `campaign` et un budget Apify facultatif `apify: {maxBudgetCents, perCompanyCents, maxProfiles}`. La cible est la sélection par défaut. Les comptes déjà affectés sont rapprochés. Le plan se répartit en jobs de 100 comptes au maximum. Rejouer le même corps et la même clé lors d’une reprise. `GET .../{id}/prepare?preparationId=...` relit le reçu.
+4. Les jobs de qualification restent accessibles sous `/api/prospect-factory/crm/enrichment`. Un dossier réutilisable reste attaché à sa carte et reçoit une preuve de préparation pour le nouveau lot. Un dossier neuf passe par recherche et contrôle avant d’être écrit. Les cas qui demandent un arbitrage restent dans les résultats du lot.
+
+## Sources et qualité
+
+- **Identité, activité et taille.** Utiliser le registre et stock Sirene pour la base. Conserver les changements de millésime et les écarts entre établissement local et unité légale. [Accès au répertoire Sirene](https://www.insee.fr/fr/information/3591226) · [Données d’unité légale diffusibles](https://doc.entreprise.api.gouv.fr/catalogue/insee/unites_legales_diffusibles)
+- **Signaux.** Recouper le site, ses pages produits, recrutements et communiqués. Les marchés publics ou partenariats peuvent documenter une activité de livraison. Vérifier le périmètre, la date et l’entreprise à chaque observation. [Données essentielles de la commande publique](https://www.data.gouv.fr/datasets/donnees-essentielles-de-la-commande-publique-fichiers-consolides)
+- **Contacts et adresses.** Réutiliser les contacts du CRM et ajouter des observations de fournisseurs autorisés dans la limite du budget. Vérifier le rôle du point d’entrée pour le processus concerné. Dans le parcours automatique, la preuve d’adresse doit rattacher l’adresse publiée à la personne ou à son service. Les formats déduits restent des pistes à examiner.
+- **Matching et mesure.** Associer le signal, sa preuve, le destinataire, la version du contenu et la signature au lot de préparation. Les départs, retours et relances restent des événements distincts. Un test commercial ultérieur peut rapprocher le sourcing et les résultats par compte, secteur, taille, preuve du signal et version du message.

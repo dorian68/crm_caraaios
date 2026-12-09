@@ -1,0 +1,52 @@
+{
+  "name": "@guad/web",
+  "private": true,
+  "version": "0.1.0",
+  "scripts": {
+    "dev": "next dev",
+    "dev:local": "node scripts/start-local-product.mjs",
+    "start": "next start",
+    "start:preview": "node scripts/start-local-preview.mjs",
+    "build": "next build",
+    "lint": "eslint . --max-warnings=0",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:e2e": "playwright test"
+  },
+  "dependencies": {
+    "@duckdb/node-api": "^1.5.5-r.4",
+    "@types/geojson": "^7946.0.16",
+    "@xyflow/react": "^12.12.0",
+    "clsx": "^2.1.1",
+    "docx": "^9.7.1",
+    "fast-xml-parser": "^5.10.1",
+    "html-to-text": "^10.0.1",
+    "lucide-react": "^0.468.0",
+    "mammoth": "^1.12.0",
+    "maplibre-gl": "^4.7.1",
+    "next": "^16.2.12",
+    "pdf-parse": "^2.4.5",
+    "pg": "^8.22.0",
+    "playwright": "1.62.1",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "sanitize-html": "^2.18.1",
+    "stripe": "^18.5.0",
+    "zod": "^3.24.1"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "^4.12.1",
+    "@playwright/test": "^1.49.1",
+    "@testing-library/react": "^16.1.0",
+    "@types/html-to-text": "^9.0.4",
+    "@types/node": "^22.10.2",
+    "@types/pg": "^8.20.3",
+    "@types/react": "^19.0.2",
+    "@types/react-dom": "^19.0.2",
+    "@types/sanitize-html": "^2.16.2",
+    "eslint": "^9.17.0",
+    "eslint-config-next": "^16.2.10",
+    "typescript": "^5.7.2",
+    "vitest": "^4.1.10"
+  }
+}

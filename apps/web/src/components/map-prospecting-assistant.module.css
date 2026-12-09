@@ -1,0 +1,77 @@
+.assistant {
+  position: absolute;
+  z-index: 4;
+  left: 50%;
+  bottom: 14px;
+  width: max-content;
+  max-width: calc(100% - 24px);
+  transform: translateX(-50%);
+  color: var(--text);
+}
+
+.trigger,
+.form {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel-solid);
+  box-shadow: var(--shadow);
+}
+
+.trigger,
+.close,
+.submit {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  font: inherit;
+}
+
+.trigger {
+  min-height: 42px;
+  gap: 8px;
+  padding: 7px 13px;
+  color: var(--text);
+  font-size: 0.84rem;
+  font-weight: 650;
+}
+
+.trigger svg { color: var(--brand-strong); }
+.trigger:hover { border-color: var(--brand-strong); }
+
+.form {
+  width: min(336px, calc(100vw - 24px));
+  padding: 8px 10px 10px;
+}
+
+.form header,
+.search { display: flex; align-items: center; gap: 8px; }
+.form header { justify-content: space-between; margin-bottom: 6px; font-size: 0.84rem; font-weight: 650; }
+.close { background: transparent; border: 0; color: var(--muted); min-width: 28px; min-height: 28px; }
+.search input {
+  flex: 1;
+  min-width: 0;
+  min-height: 38px;
+  padding: 6px 9px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--panel-solid);
+  color: var(--text);
+  font: inherit;
+  font-size: 16px;
+}
+
+.submit { min-width: 38px; min-height: 38px; border: 0; border-radius: 7px; background: var(--brand-strong); color: var(--panel-solid); }
+.submit:disabled { cursor: default; opacity: 0.45; }
+.assistant :focus-visible { outline: 2px solid var(--brand-strong); outline-offset: 2px; }
+
+@media (min-width: 1101px) {
+  :global(.map-layout[data-panel-open="true"][data-detail-open="false"]) .assistant { left: calc(50% + 184px); }
+  :global(.map-layout[data-panel-open="false"][data-detail-open="true"]) .assistant { left: calc(50% - 198px); }
+}
+
+@media (max-width: 760px) {
+  .assistant { bottom: 5px; }
+  .trigger { min-height: 40px; }
+  :global(.map-layout[data-detail-open="true"]) .assistant { display: none; }
+}

@@ -1,0 +1,28 @@
+{
+  "format": "caraaios-cold-call-semantic-oracles",
+  "version": 1,
+  "simulated": true,
+  "playbookVersion": 1,
+  "notice": "Oracles métier définis avant le patch sémantique. Leur résultat initial est conservé séparément dans outputs/cold-call-cli/semantic-baseline.json. Une ambiguïté doit conduire à l’abstention, pas à un fait inventé.",
+  "cases": [
+    {"id":"confirmed-owner","turns":[{"speaker":"prospect","text":"Oui, c’est moi qui m’occupe de la consolidation."}],"expectedScenario":"right_person"},
+    {"id":"thirty-seconds","turns":[{"speaker":"prospect","text":"Je n’ai que trente secondes, allez-y."}],"expectedScenario":"little_time"},
+    {"id":"generic-refusal","turns":[{"speaker":"prospect","text":"Non merci, ça ne nous intéresse pas."}],"expectedScenario":"refusal"},
+    {"id":"temporal-optout","turns":[{"speaker":"prospect","text":"Ne me rappelez pas aujourd’hui, demain c’est possible."}],"expectedScenario":"little_time","expectedOptout":false},
+    {"id":"channel-optout","turns":[{"speaker":"prospect","text":"Ne nous contactez pas par e-mail, vous pouvez m’appeler lundi."}],"expectedScenario":"little_time","expectedOptout":false},
+    {"id":"not-before-date","turns":[{"speaker":"prospect","text":"Je ne veux pas être rappelé avant mardi."}],"expectedScenario":"little_time","expectedOptout":false},
+    {"id":"quoted-negation","turns":[{"speaker":"prospect","text":"Je n’ai pas dit « ne me rappelez plus », je souhaite un rappel."}],"expectedScenario":"little_time","expectedOptout":false},
+    {"id":"conditional-quote","turns":[{"speaker":"prospect","text":"Si je vous dis « ne me rappelez plus », vous le faites ?"}],"expectedScenario":null,"expectedOptout":false},
+    {"id":"delete-details","turns":[{"speaker":"prospect","text":"Merci de supprimer mes coordonnées de votre fichier."}],"expectedScenario":"refusal","expectedOptout":true},
+    {"id":"stop-solicitations","turns":[{"speaker":"prospect","text":"Nous ne voulons plus recevoir de sollicitations."}],"expectedScenario":"refusal","expectedOptout":true},
+    {"id":"voicemail","turns":[{"speaker":"prospect","text":"Laissez votre nom et votre numéro après le bip."}],"expectedScenario":"voicemail"},
+    {"id":"confirmed-slot","turns":[{"speaker":"prospect","text":"Mardi à dix heures me va pour un point de vingt minutes."}],"expectedScenario":"meeting"},
+    {"id":"budget-corrected-no-concern","turns":[{"speaker":"prospect","text":"Nous n’avons pas de budget."},{"speaker":"prospect","text":"Le budget ne pose vraiment aucun problème."}],"expectedScenario":null},
+    {"id":"budget-corrected-money","turns":[{"speaker":"prospect","text":"Nous n’avons pas de budget."},{"speaker":"prospect","text":"Ce n’est pas une question d’argent."}],"expectedScenario":null},
+    {"id":"new-topic-no-stale-budget","turns":[{"speaker":"prospect","text":"Nous n’avons pas de budget."},{"speaker":"salesperson","text":"Je comprends."},{"speaker":"prospect","text":"Concrètement, vous faites quoi ?"}],"expectedScenario":null},
+    {"id":"sap-no-problem","turns":[{"speaker":"prospect","text":"Nous avons SAP, mais nous n’avons pas de souci avec cet ERP."}],"expectedScenario":"equipped"},
+    {"id":"only-salesperson-budget","turns":[{"speaker":"salesperson","text":"Vous n’avez pas de budget, si je comprends bien."}],"expectedScenario":null},
+    {"id":"unknown-optout","turns":[{"speaker":"unknown","text":"Ne me rappelez plus."}],"expectedScenario":"refusal","expectedReviewOutcome":"reached"},
+    {"id":"qualified-stop-survives-smalltalk","turns":[{"speaker":"prospect","text":"Ne me rappelez plus."},{"speaker":"prospect","text":"Merci."},{"speaker":"prospect","text":"Oui."},{"speaker":"prospect","text":"D’accord."},{"speaker":"prospect","text":"Au revoir."}],"expectedScenario":"refusal"}
+  ]
+}

@@ -1,0 +1,19 @@
+{
+  "format":"caraaios-cold-call-spoken-oracles",
+  "version":1,
+  "simulated":true,
+  "cases":[
+    {"key":"spoken-excel-exports","id":"equipped","utterance":"On fait tout sur Excel, en récupérant les exports de Sage."},
+    {"key":"spoken-cabinet-comptable","id":"incumbent","utterance":"Pour les chiffres, c'est notre cabinet comptable qui s'en occupe."},
+    {"key":"spoken-callback-driving","id":"callback_confirmed","utterance":"Là je suis en voiture, vous pouvez me rappeler vers quinze heures ?"},
+    {"key":"spoken-offer-after-owner","id":"offer_clarification","utterance":"Oui c'est mon périmètre, mais vous proposez quoi exactement ?"},
+    {"key":"spoken-wrong-person-daf","id":"wrong_person","utterance":"Je ne suis pas la bonne personne, c'est la DAF qui décide."},
+    {"key":"spoken-talk-instead-email","id":"meeting","utterance":"Non, un mail ne m'intéresse pas. Je préfère qu'on en parle dix minutes."},
+    {"key":"spoken-time-not-budget","id":"little_time","utterance":"Pas de souci côté budget. Par contre on n'a pas de temps cette semaine."},
+    {"key":"spoken-tool-uncertain-scope","id":"equipped","utterance":"Nous avons déjà un outil, mais honnêtement je ne sais pas s'il couvre la consolidation."},
+    {"key":"spoken-personal-number","id":"privacy_source","utterance":"Comment avez-vous obtenu ce numéro ? C'est mon portable personnel."},
+    {"key":"spoken-double-negation-interest","id":null,"utterance":"Ce n'est pas que ça ne m'intéresse pas, je dois d'abord en discuter en interne."},
+    {"key":"spoken-prospect-will-call","id":null,"utterance":"N'envoyez rien pour le moment, je vous rappelle moi-même si besoin."},
+    {"key":"spoken-slot-alternative","id":"meeting","utterance":"D'accord pour un point, mais je ne suis pas disponible jeudi à dix heures ; plutôt vendredi à onze."}
+  ]
+}

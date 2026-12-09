@@ -1,0 +1,45 @@
+.shell { max-width: 1240px; margin: auto; padding: 24px; color: #172b24; }
+.header { display: flex; align-items: center; justify-content: space-between; gap: 16px; font-size: 13px; }
+.header span { color: #62766c; font-size: 11px; letter-spacing: .1em; }
+.shell a { color: #176344; text-underline-offset: 3px; }
+.intro { margin: 36px 0 24px; }
+.intro h1 { font-size: clamp(28px, 4vw, 38px); margin: 0 0 10px; letter-spacing: -.025em; }
+.intro p, .review p { color: #53685d; line-height: 1.6; }
+.filters { display: flex; gap: 16px; margin: 20px 0; }
+.filters label { min-width: 180px; }
+.shell label { display: flex; flex-direction: column; gap: 7px; font-size: 13px; font-weight: 600; }
+.shell input:not([type=checkbox]), .shell select { min-height: 42px; padding: 9px 12px; border: 1px solid #cbd8d0; background: white; border-radius: 8px; color: inherit; font: inherit; max-width: 100%; }
+.layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, 440px); gap: 24px; align-items: start; }
+.list, .review { min-width: 0; }
+.review { position: sticky; top: 20px; background: #fff; padding: 24px; border: 1px solid #d9e4dc; border-radius: 14px; }
+.review h2 { margin: 8px 0 14px; font-size: 22px; }
+.review h3 { font-size: 15px; margin: 0 0 8px; }
+.review form { display: grid; gap: 14px; }
+.card { background: white; border: 1px solid #d9e4dc; border-radius: 12px; padding: 20px; margin-bottom: 12px; }
+.card h2 { font-size: 17px; margin: 8px 0; line-height: 1.4; overflow-wrap: anywhere; }
+.card p { font-size: 13px; }
+.active { border-color: #236e4e; box-shadow: inset 3px 0 #236e4e; }
+.meta, .count { color: #607369; font-size: 12px; line-height: 1.5; }
+.shell button { font: inherit; font-size: 13px; font-weight: 600; border: 1px solid #b9cfc0; border-radius: 8px; background: white; color: #20583c; padding: 10px 14px; cursor: pointer; }
+.shell button:disabled { cursor: default; opacity: .5; }
+.shell button:focus-visible, .shell input:focus-visible, .shell select:focus-visible { outline: 3px solid #79ac8a; outline-offset: 2px; }
+.shell .primary { background: #20583c; color: white; width: 100%; margin: 16px 0; }
+.pagination { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 0; font-size: 12px; }
+.notice, .error, .success { border-radius: 10px; padding: 18px; margin-bottom: 16px; overflow-wrap: anywhere; }
+.notice { background: #eef4ef; }
+.notice h2 { font-size: 18px; }
+.error { background: #fff1ec; border: 1px solid #e9c4b6; color: #823b27; }
+.error button, .success button { display: block; margin-top: 12px; }
+.success { background: #eef7f0; border: 1px solid #bad2bf; margin-top: 18px; }
+.identity { border-block: 1px solid #e2eae5; padding: 18px 0; margin: 18px 0; overflow-wrap: anywhere; font-size: 13px; }
+.suggestions { margin: 16px 0; display: grid; gap: 10px; }
+.suggestions button { text-align: left; white-space: normal; overflow-wrap: anywhere; }
+.shell fieldset { border: 0; padding: 0; margin: 20px 0; min-width: 0; }
+.shell legend { font-size: 14px; font-weight: 650; margin-bottom: 10px; }
+.shell .field, .shell .confirm { display: flex; flex-direction: row; align-items: start; gap: 10px; padding: 12px 0; line-height: 1.5; }
+.field input, .confirm input { margin-top: 4px; flex-shrink: 0; accent-color: #20583c; }
+.field > span { display: grid; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
+.field span span { font-weight: 400; }
+.field small { font-weight: 400; color: #64786c; }
+.shell .confirm { font-weight: 400; font-size: 13px; border-top: 1px solid #e2eae5; }
+@media (max-width: 760px) { .shell { padding: 18px 14px; } .header span { display: none; } .intro { margin-top: 26px; } .layout { grid-template-columns: 1fr; } .review { position: static; padding: 18px; } .filters { flex-direction: column; } .filters label { min-width: 0; } }

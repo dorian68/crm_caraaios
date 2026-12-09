@@ -1,0 +1,47 @@
+.page { min-width: 0; padding: 24px; color: #263755; }
+.intro { margin-bottom: 22px; }
+.intro > span { display: flex; align-items: center; gap: 7px; color: #415cae; font-size: .72rem; font-weight: 700; }
+.intro h2 { margin: 9px 0; color: #1f367d; font-size: 1.3rem; }
+.intro p { margin: 0; color: #5d6c84; font-size: .8rem; line-height: 1.6; }
+.version { margin-bottom: 18px; display: grid; gap: 7px; color: #52617a; font-size: .75rem; font-weight: 700; }
+.version select { width: 100%; min-width: 0; min-height: 42px; padding: 9px 10px; border: 1px solid #cbd5e3; border-radius: 9px; color: #17243d; background: #fff; font: inherit; font-weight: 500; }
+.report { min-width: 0; padding: 22px; border: 1px solid #dbe2ed; border-radius: 14px; background: #fff; }
+.reportHeader { padding-bottom: 16px; margin-bottom: 20px; display: grid; gap: 7px; border-bottom: 1px solid #e5eaf3; }
+.reportHeader strong { font-size: .85rem; line-height: 1.5; overflow-wrap: anywhere; }
+.reportHeader span { color: #5d6c84; font-size: .72rem; }
+.markdown { font-size: .82rem; line-height: 1.75; overflow-wrap: anywhere; }
+.markdown h3 { margin: 22px 0 14px; color: #1f367d; font-size: 1.16rem; line-height: 1.45; }
+.markdown h4 { margin: 26px 0 12px; color: #263755; font-size: .98rem; line-height: 1.5; }
+.markdown h5 { margin: 20px 0 10px; color: #33476b; font-size: .86rem; line-height: 1.5; }
+.markdown p { margin: 12px 0; white-space: pre-wrap; }
+.markdown blockquote { margin: 15px 0; padding: 12px 16px; border-left: 3px solid #9aaddd; color: #425574; background: #f4f7fd; white-space: pre-wrap; }
+.markdown ul, .markdown ol { margin: 12px 0; padding-left: 23px; }
+.markdown li { margin: 7px 0; }
+.markdown a { color: #2846b8; text-decoration: underline; text-underline-offset: 2px; }
+.markdown pre { max-width: 100%; padding: 12px; overflow-x: auto; border-radius: 8px; background: #f3f6fc; font-size: .75rem; }
+.markdown hr { margin: 24px 0; border: 0; border-top: 1px solid #dbe2ed; }
+.tableScroll { max-width: 100%; margin: 15px 0; overflow-x: auto; border: 1px solid #dbe2ed; border-radius: 8px; }
+.markdown table { width: 100%; border-collapse: collapse; font-size: .75rem; line-height: 1.6; }
+.markdown th, .markdown td { min-width: 120px; padding: 10px 12px; vertical-align: top; text-align: left; border-bottom: 1px solid #e5eaf3; }
+.markdown th { color: #33476b; background: #f3f6fc; }
+.markdown tr:last-child td { border-bottom: 0; }
+.loading { display: flex; align-items: center; gap: 8px; color: #52617a; font-size: .8rem; }
+.empty { padding: 36px 20px; text-align: center; border: 1px solid #dbe2ed; border-radius: 14px; background: #fff; }
+.empty > svg { color: #5570c7; }
+.empty h3 { font-size: .95rem; }
+.empty p { color: #5d6c84; font-size: .8rem; line-height: 1.6; }
+.error { padding: 12px; display: flex; align-items: flex-start; gap: 8px; border: 1px solid #eed5d2; border-radius: 8px; color: #8b3934; background: #fff7f6; font-size: .78rem; }
+.error p { margin: 0 0 8px; }
+.error button { padding: 6px 10px; border: 1px solid #dfb8b4; border-radius: 6px; color: #8b3934; background: #fff; font: inherit; cursor: pointer; }
+.incomplete { padding: 10px; color: #755315; background: #fff5df; border-radius: 8px; font-size: .76rem; }
+.sources { margin-top: 20px; padding-top: 15px; border-top: 1px solid #e5eaf3; font-size: .75rem; line-height: 1.6; overflow-wrap: anywhere; }
+.sources ul { margin: 8px 0 0; padding-left: 18px; }
+.sources a { color: #2846b8; }
+.notes { margin-top: 26px; }
+.notes > h3 { margin: 0 0 8px; color: #1f367d; font-size: 1.03rem; }
+.notes > p { margin: 0 0 15px; color: #5d6c84; font-size: .78rem; line-height: 1.6; }
+.notes details { margin-top: 10px; }
+.notes summary { cursor: pointer; color: #33476b; font-size: .8rem; font-weight: 700; line-height: 1.6; overflow-wrap: anywhere; }
+.notes summary:focus-visible { outline: 3px solid #8196ef; outline-offset: 2px; }
+.page a:focus-visible, .page button:focus-visible, .page select:focus-visible, .tableScroll:focus-visible { outline: 3px solid #8196ef; outline-offset: 2px; }
+@media (max-width: 700px) { .page { padding: 16px; } .report { padding: 15px; } }

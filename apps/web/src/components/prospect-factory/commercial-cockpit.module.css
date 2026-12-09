@@ -1,0 +1,8 @@
+.cockpit { min-width: 0; }
+.modes { display: flex; gap: 30px; margin: 0 0 22px; border-bottom: 1px solid #dbe2ed; }
+.modes button { position: relative; padding: 10px 0 14px; display: grid; gap: 4px; border: 0; background: transparent; color: #58677b; text-align: left; font: 700 .84rem Arial, sans-serif; cursor: pointer; }
+.modes button span { color: #64748b; font-size: .68rem; font-weight: 400; }
+.modes button[aria-selected="true"] { color: #172d55; }
+.modes button[aria-selected="true"]::after { content: ""; position: absolute; bottom: -1px; left: 0; right: 0; height: 2px; background: #1c766c; }
+.modes button:focus-visible { outline: 3px solid #90b7dc; outline-offset: 4px; }
+@media (max-width: 560px) { .modes { gap: 22px; margin-bottom: 17px; } .modes button { font-size: .78rem; } }

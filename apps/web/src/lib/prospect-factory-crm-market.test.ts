@@ -50,6 +50,7 @@ describe("Prospect Factory market hierarchy", () => {
     crm.closeProspectCrmDatabase();
 
     const oldDb = new DatabaseSync(databasePath);
+    const schemaVersion = oldDb.prepare("PRAGMA user_version").get();
     const before = ["prospect_factory_prospects", "prospect_factory_contacts", "prospect_factory_activities"]
       .map((table) => Number((oldDb.prepare(`SELECT COUNT(*) AS total FROM ${table}`).get() as { total: number }).total));
     oldDb.exec("PRAGMA foreign_keys=OFF");
@@ -68,10 +69,11 @@ describe("Prospect Factory market hierarchy", () => {
     expect(crm.getProspect(account.id)?.market.segmentId).toBeNull();
     crm.closeProspectCrmDatabase();
     const upgraded = new DatabaseSync(databasePath);
-    expect((upgraded.prepare("PRAGMA user_version").get() as { user_version: number }).user_version).toBe(5);
-    expect(["prospect_factory_prospects", "prospect_factory_contacts", "prospect_factory_activities"]
-      .map((table) => Number((upgraded.prepare(`SELECT COUNT(*) AS total FROM ${table}`).get() as { total: number }).total))).toEqual(before);
-    upgraded.close();
+    try {
+      expect(upgraded.prepare("PRAGMA user_version").get()).toEqual(schemaVersion);
+      expect(["prospect_factory_prospects", "prospect_factory_contacts", "prospect_factory_activities"]
+        .map((table) => Number((upgraded.prepare(`SELECT COUNT(*) AS total FROM ${table}`).get() as { total: number }).total))).toEqual(before);
+    } finally { upgraded.close(); }
     expect(crm.getMarketOverview().icps[0]?.segments).toHaveLength(3);
   });
 
@@ -138,5 +140,15 @@ describe("Prospect Factory market hierarchy", () => {
     const foreign = crm.createProspectContact(other.id, { name: "Autre personne" });
     expect(() => crm.updateAccountPersona(account.id, slot!.id, { contactId: foreign.id }))
       .toThrow(/belong to this account/i);
+  });
+
+  it("reports outreach evidence in the market without converting labels or automatic mail into approaches and replies", () => {
+    const actual = addAccount("Ancien prospect contacté");
+    const labelled = addAccount("Statut seul");
+    crm.addProspectActivity(actual.id, { type: "email", direction: "outbound", body: "Premier contact", actorRole: "test", occurredAt: "2026-10-01T10:00:00Z" });
+    crm.addProspectActivity(actual.id, { type: "status_change", direction: "internal", body: "Opposition, prospect écarté", actorRole: "test", statusAfter: "disqualified", occurredAt: "2026-10-02T10:00:00Z" });
+    crm.addProspectActivity(actual.id, { type: "email", direction: "inbound", outcome: "other", body: "Accusé automatique", actorRole: "test", occurredAt: "2026-10-02T10:00:00Z" });
+    crm.addProspectActivity(labelled.id, { type: "status_change", direction: "internal", body: "Changement de statut seul", actorRole: "test", statusAfter: "contacted", occurredAt: "2026-10-02T10:00:00Z" });
+    expect(crm.getMarketOverview().unclassified).toMatchObject({ accountCount: 2, contactedCount: 1, responseCount: 0, responseRate: 0 });
   });
 });

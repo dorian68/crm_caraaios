@@ -528,6 +528,8 @@ export type ProspectTrackingSummary = {
 export type ProspectPipelineCounts = {
   total: number;
   byStatus: Record<ProspectQualificationStatus, number>;
+  /** Stage counts within the active list filters, before applying a stage filter. */
+  filteredByStatus: Record<ProspectQualificationStatus, number>;
   byPriority: Record<ProspectPriority, number>;
   /** Includes source-backed qualification tiers plus records not yet scored. */
   byTier: Record<ProspectQualificationTier | "unscored", number>;
@@ -536,6 +538,16 @@ export type ProspectPipelineCounts = {
   pipelineValue: number;
   weightedPipelineValue: number;
   wonValue: number;
+  activityEvidence: ProspectActivityEvidence;
+};
+
+export type ProspectActivityEvidence = {
+  createdCompanies: number;
+  qualifiedCompanies: number;
+  approachedCompanies: number;
+  approachEvents: number;
+  outboundEmails: number;
+  gmailConfirmedSends: number;
 };
 
 export type ProspectActivityStats = {
@@ -555,6 +567,7 @@ export type ProspectActivityStats = {
   approachedProspects: number;
   statusChanges: number;
   enrichmentUpdates: number;
+  activityEvidence: ProspectActivityEvidence;
   byDay: Array<{
     date: string;
     activities: number;

@@ -45,12 +45,12 @@ export async function sourcingApi<T>(path = "", init?: RequestInit): Promise<T> 
 
 export function SourcingRunCounts({ run }: { run: SourcingRun }) {
   const value = (count: number) => sourcingNumber.format(count);
-  const extra = run.counts.total - run.counts.target;
   return <dl className={styles.counters}>
     <div><dt>{run.noveltyPolicy ? "Nouvelles cibles" : "Dans la cible"}</dt><dd>{value(run.counts.target)} / {value(run.request.targetCount)}</dd></div>
-    <div><dt>Collectées en plus</dt><dd>{value(extra)}</dd></div>
-    <div><dt>Dont à vérifier</dt><dd>{value(run.counts.uncertain)}</dd></div>
-    {run.counts.existing !== undefined ? <div><dt>Dont déjà dans le CRM</dt><dd>{value(run.counts.existing)}</dd></div> : null}
+    <div><dt>Cibles supplémentaires</dt><dd>{value(run.counts.surplus)}</dd></div>
+    <div><dt>À vérifier</dt><dd>{value(run.counts.uncertain)}</dd></div>
+    {run.counts.existing !== undefined ? <div><dt>Déjà dans le CRM</dt><dd>{value(run.counts.existing)}</dd></div> : null}
+    <div><dt>Hors critères</dt><dd>{value(run.counts.outside)}</dd></div>
     <div><dt>Total conservé</dt><dd>{value(run.counts.total)}</dd></div>
   </dl>;
 }
@@ -76,7 +76,12 @@ export function ProspectSourcingSummary({ refreshToken }: { refreshToken: string
         <h3 id="prospecting-sourcing-title">Sourcing des entreprises</h3>
         <p>Les résultats de collecte sont comptés séparément des prises de contact.</p>
       </div>
-      <Link href="/prospects/enrichment#sourcing">Toutes les collectes</Link>
+      <nav className={styles.historyLinks} aria-label="Accès aux dossiers de prospection">
+        <Link href="/prospects/enrichment?preparationScope=pending#lots">Dossiers à traiter</Link>
+        <Link href="/prospects?workspace=tracking&crmView=rows&crmStatus=to_qualify">Prospects CRM à qualifier</Link>
+        <Link href="/prospects?workspace=tracking&crmView=emails&crmEmailTab=review">Brouillons à relire</Link>
+        <Link href="/prospects/enrichment#sourcing">Toutes les collectes</Link>
+      </nav>
     </header>
     {!result ? <p role="status" className={styles.muted}>Chargement des collectes…</p> : null}
     {result?.error ? <p className={styles.error} role="alert">{result.error}</p> : null}
@@ -86,6 +91,8 @@ export function ProspectSourcingSummary({ refreshToken }: { refreshToken: string
         <div className={styles.historyLabel}>
           <strong><Link href={`/prospects/enrichment?sourcingRun=${encodeURIComponent(run.id)}#sourcing`}>{run.request.name}</Link></strong>
           <small>{sourcingTerritories[run.request.territory]} · {sourcingDate(run.createdAt)} · {sourcingStates[run.state]}</small>
+          <Link className={styles.collectiveQueueLink} href={`/prospects/enrichment?sourcingRun=${encodeURIComponent(run.id)}#lots`}
+            aria-label={`Suivre la préparation de ${run.request.name}`}>Suivre la préparation</Link>
         </div>
         <SourcingRunCounts run={run} />
       </li>)}

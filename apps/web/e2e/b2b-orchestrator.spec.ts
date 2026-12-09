@@ -164,7 +164,7 @@ test("une liste lance un lot ; dossier lisible et aucun appel de messagerie", as
     .fill("Atelier Exemple\nSecond compte");
   await expect(page.getByText("2 entreprises sélectionnées")).toBeVisible();
   await page.getByRole("button", { name: "Préparer un lot" }).click();
-  await expect(page.getByText("1 / 1 entreprise traitée")).toBeVisible();
+  await expect(page.getByText("1 dossier dans ce périmètre")).toBeVisible();
   expect(launches).toBe(1);
   await page.getByRole("button", { name: "Voir le dossier" }).click();
   const dialog = page.getByRole("dialog");
@@ -320,4 +320,53 @@ test("CSV importé et plafonds Apify restent explicites", async ({ page }) => {
   await expect(
     page.getByText("Tous les profils reçus sont conservés.", { exact: false }),
   ).toBeVisible();
+});
+
+test("la file réunit les lots d’une collecte et sépare les blocages des brouillons", async ({ page }) => {
+  const collectionId = "00000000-0000-4000-8000-000000000091";
+  const original = fixture();
+  const secondId = "00000000-0000-4000-8000-000000000092";
+  const laterJobId = "00000000-0000-4000-8000-000000000093";
+  const originalItem = original.items[0];
+  const item = (jobId: string, companyName: string, state: PipelineJob["items"][number]["state"], siren: string) => ({
+    ...originalItem, id: siren, jobId, input: { companyName, registrySiren: siren, sourcingRunId: collectionId }, state, research: null,
+  });
+  const queued = item(original.id, "Ferme des Alizés", "queued", "012345678");
+  const blocked = {
+    ...item(secondId, "Coopérative du Morne", "needs_enrichment", "012345679"), error: "Adresse professionnelle à vérifier.",
+  };
+  const draft = {
+    ...item(secondId, "Horizon Agricole", "completed", "012345680"), receipts: { matchingPrepared: true },
+  };
+  const jobs = [
+    { ...original, id: laterJobId },
+    { ...original, items: [queued] },
+    { ...original, id: secondId, items: [blocked, draft] },
+  ];
+  await page.route("**/crm/enrichment*", (route) => route.fulfill({
+    json: { jobs, settings: { codexInstalled: true, apifyConfigured: false, model: "Codex CLI" } },
+  }));
+  await page.route("**/crm/enrichment/accounts*", (route) => route.fulfill({ json: { companies: [] } }));
+  await page.route("**/crm/sourcing", (route) => route.fulfill({
+    json: { runs: [{ id: collectionId, request: { name: "Agro Guadeloupe" } }] },
+  }));
+  await page.goto(`/prospects/enrichment?sourcingRun=${collectionId}&preparationScope=pending#lots`);
+  const queue = page.getByRole("region", { name: "Dossiers de préparation" });
+  await expect(queue.getByLabel("Collecte")).toHaveValue(collectionId);
+  await expect(queue.getByText("Ferme des Alizés")).toBeVisible();
+  await expect(queue.getByText("Coopérative du Morne")).toBeVisible();
+  await expect(queue.getByText("Horizon Agricole")).not.toBeVisible();
+  await expect(queue.getByText("Atelier Exemple")).not.toBeVisible();
+  await expect(queue.getByText("Adresse professionnelle à vérifier.")).toBeVisible();
+  await expect(queue.getByRole("button", { name: /2 Reste à traiter/ })).toHaveAttribute("aria-pressed", "true");
+  await queue.getByRole("button", { name: /1 Brouillons préparés/ }).click();
+  await expect(queue.getByText("Horizon Agricole")).toBeVisible();
+  await expect(queue.getByText("Coopérative du Morne")).not.toBeVisible();
+  await expect(queue.getByRole("link", { name: "Brouillons du lot" }))
+    .toHaveAttribute("href", new RegExp(`crmEmailBatch=${secondId}`));
+  await queue.getByLabel("État du dossier").selectOption("all");
+  await queue.getByLabel("Rechercher un dossier").fill("cooperative");
+  await expect(queue.getByText("Coopérative du Morne")).toBeVisible();
+  await expect(queue.getByText("Horizon Agricole")).not.toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });

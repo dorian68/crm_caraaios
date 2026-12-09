@@ -494,6 +494,7 @@ export function ProspectFactory() {
   const restoringHistoryRef = useRef<{ index: number; url: string; approved?: boolean } | null>(null);
   const approvedHistoryRef = useRef<number | null>(null);
   const trackingSyncRefreshAtRef = useRef(0);
+  const trackingCountsFingerprint = useRef<string | null>(null);
   const activityRowFocusRef = useRef<HTMLButtonElement | null>(null);
   const trackingViewSwitchRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -531,7 +532,7 @@ export function ProspectFactory() {
     }
   }, []);
 
-  const loadTracking = useCallback(async () => {
+  const loadTracking = useCallback(async (silent = false) => {
     trackingRequestRef.current?.abort();
     const controller = new AbortController();
     trackingRequestRef.current = controller;
@@ -545,7 +546,7 @@ export function ProspectFactory() {
     for (const [key, value] of Object.entries(trackingAppliedFilters)) {
       if (value !== undefined && value !== "" && value !== 0) parameters.set(key, String(value));
     }
-    setTrackingLoading(true);
+    if (!silent) setTrackingLoading(true);
     setTrackingError(null);
     setTrackingStatsError(null);
     try {
@@ -556,6 +557,9 @@ export function ProspectFactory() {
       if (!response.ok) throw new Error(payload.error ?? "Chargement du suivi impossible.");
       if (controller.signal.aborted) return;
       setTracking(payload);
+      const fingerprint = JSON.stringify([payload.counts.byStatus, payload.counts.activityEvidence]);
+      const evidenceChanged = trackingCountsFingerprint.current !== null && trackingCountsFingerprint.current !== fingerprint;
+      trackingCountsFingerprint.current = fingerprint;
       const statsResponse = await statsPromise;
       if (controller.signal.aborted) return;
       let changed = payload.reconciliation?.changed ?? 0;
@@ -572,7 +576,7 @@ export function ProspectFactory() {
         setTrackingStats(null);
         setTrackingStatsError("L’indicateur hebdomadaire est momentanément indisponible.");
       }
-      if (changed > 0) setMarketRefreshToken((current) => current + 1);
+      if (changed > 0 || (silent && evidenceChanged)) setMarketRefreshToken((current) => current + 1);
     } catch (error) {
       if (!controller.signal.aborted) setTrackingError(error instanceof Error ? error.message : "Chargement du suivi impossible.");
     } finally {
@@ -823,8 +827,7 @@ export function ProspectFactory() {
     return () => window.clearTimeout(timer);
   }, [authorized, loadTracking]);
 
-  // Google keeps sending while the CRM is closed. Catch up from any commercial
-  // view when the user returns, then progress through the remaining receipts.
+  // Refresh visible counters also for changes made from Gmail or the qualification worker.
   useEffect(() => {
     if (!authorized || view !== "tracking" || trackingViewMode === "emails") return;
     const summaries = [tracking?.reconciliation, trackingStats?.reconciliation].filter((summary) => summary && summary.pending > 0);
@@ -834,13 +837,13 @@ export function ProspectFactory() {
     const refresh = () => {
       if (document.visibilityState !== "visible" || trackingRequestRef.current || Date.now() - trackingSyncRefreshAtRef.current < 5_000) return;
       trackingSyncRefreshAtRef.current = Date.now();
-      void loadTracking();
+      void loadTracking(true);
     };
     const poll = () => {
       refresh();
       timer = setTimeout(poll, 30_000);
     };
-    if (summaries.length) timer = setTimeout(poll, delay);
+    timer = setTimeout(poll, delay);
     window.addEventListener("focus", refresh);
     document.addEventListener("visibilitychange", refresh);
     return () => {
@@ -1098,9 +1101,12 @@ export function ProspectFactory() {
   const trackingLast = tracking ? tracking.offset + tracking.prospects.length : 0;
   const trackingPage = Math.floor(trackingOffset / trackingPageSize) + 1;
   const pipelineCounts = tracking?.counts.byStatus;
+  const stageCounts = tracking?.counts.filteredByStatus ?? pipelineCounts;
+  const stageTotal = stageCounts ? Object.values(stageCounts).reduce((sum, count) => sum + count, 0) : 0;
   const tierCounts = tracking?.counts.byTier;
   const trackedTotal = tracking?.counts.total ?? 0;
-  const contactedCount = (pipelineCounts?.contacted ?? 0) + (pipelineCounts?.in_conversation ?? 0) + (pipelineCounts?.opportunity ?? 0) + (pipelineCounts?.won ?? 0) + (pipelineCounts?.lost ?? 0);
+  const activityEvidence = tracking?.counts.activityEvidence;
+  const contactedCount = activityEvidence?.approachedCompanies;
   const opportunityCount = (pipelineCounts?.opportunity ?? 0) + (pipelineCounts?.won ?? 0);
   const weeklyTarget = trackingStats?.target?.newContactsApproached ?? 50;
   const weeklyNewContacts = trackingStats?.newContactsApproached ?? null;
@@ -1243,12 +1249,17 @@ export function ProspectFactory() {
         {trackingStatsError ? <div className={styles.statsNotice} role="status"><CircleAlert size={16} aria-hidden="true" />{trackingStatsError}</div> : null}
         <div className={styles.pipelineSummary} aria-label="Indicateurs du suivi commercial">
           <article><span>Prospects suivis</span><strong>{number.format(tracking?.counts.total ?? 0)}</strong><small>fiches dans le pipeline</small></article>
-          <article><span>À qualifier</span><strong>{number.format(tracking?.counts.byStatus.to_qualify ?? 0)}</strong><small>à examiner en priorité</small></article>
+          <article><span>À qualifier</span><strong>{number.format(tracking?.counts.byStatus.to_qualify ?? 0)}</strong><small>statut actuel des fiches</small></article>
+          <article><span>Qualifiés</span><strong>{number.format(tracking?.counts.byStatus.qualified ?? 0)}</strong><small>statut actuel des fiches</small></article>
+          <article><span>Entreprises déjà qualifiées</span><strong>{activityEvidence ? number.format(activityEvidence.qualifiedCompanies) : "—"}</strong><small>historique des qualifications</small></article>
+          <article><span>À contacter</span><strong>{number.format(tracking?.counts.byStatus.to_contact ?? 0)}</strong><small>statut actuel des fiches</small></article>
+          <article><span>Contactés</span><strong>{number.format(tracking?.counts.byStatus.contacted ?? 0)}</strong><small>statut actuel des fiches</small></article>
           <article><span>En discussion</span><strong>{number.format(tracking?.counts.byStatus.in_conversation ?? 0)}</strong><small>échanges en cours</small></article>
           <article><span>Opportunités</span><strong>{number.format(tracking?.counts.byStatus.opportunity ?? 0)}</strong><small>potentiel commercial confirmé</small></article>
           <article><span>Actions en retard</span><strong>{number.format(tracking?.counts.overdueNextActions ?? 0)}</strong><small>relances à traiter</small></article>
           <article><span>Sans prochaine action</span><strong>{number.format(tracking?.counts.withoutNextAction ?? 0)}</strong><small>fiches à planifier</small></article>
-          <article><span>Part des entreprises contactées</span><strong>{percent(contactedCount, trackedTotal)}</strong><small>{number.format(contactedCount)} sur {number.format(trackedTotal)} entreprises suivies · statuts actuels, sans période</small></article>
+          <article><span>Entreprises déjà approchées</span><strong>{contactedCount === undefined ? "—" : number.format(contactedCount)}</strong><small>{contactedCount === undefined ? "Historique des approches" : `${percent(contactedCount, trackedTotal)} des entreprises suivies · historique des approches`}</small></article>
+          <article><span>Départs confirmés par Gmail</span><strong>{activityEvidence ? number.format(activityEvidence.gmailConfirmedSends) : "—"}</strong><small>reçus Gmail rapprochés dans le CRM</small></article>
           <article><span>Part des opportunités et clients</span><strong>{percent(opportunityCount, trackedTotal)}</strong><small>{number.format(opportunityCount)} sur {number.format(trackedTotal)} entreprises suivies · statuts actuels, sans période</small></article>
           <article><span>Montants des comptes ouverts</span><strong>{currency.format(tracking?.counts.pipelineValue ?? 0)}</strong><small>Valeurs potentielles saisies sur les comptes</small></article>
           <article><span>Montants des comptes clients</span><strong>{currency.format(tracking?.counts.wonValue ?? 0)}</strong><small>Valeurs saisies, distinctes des montants signés des affaires</small></article>
@@ -1266,8 +1277,8 @@ export function ProspectFactory() {
         </details> : null}
         {trackingViewMode === "prospecting" ? <ProspectingPerformanceWorkspace refreshToken={marketRefreshToken} onOpenAccount={openProspectingAccount} /> : trackingViewMode === "pipeline" ? <CommercialCockpit refreshToken={marketRefreshToken} onChanged={refreshCrm} onModeChange={setCommercialMode} /> : trackingViewMode === "emails" ? <EmailReviewWorkspace refreshToken={marketRefreshToken} onChanged={refreshEmailTracking} onPendingChange={setPendingEmailDecisions} /> : trackingViewMode === "market" ? <MarketView onOpenProspect={(prospect, tab, contactId) => openProspect(trackedToFactoryRow(prospect), tab ?? "tracking", contactId ?? null)} refreshToken={marketRefreshToken} /> : trackingViewMode === "map" ? <AccountMapWorkspace /> : <>
         {trackingViewMode === "rows" ? <div className={styles.stageRail} aria-label="Filtrer par étape commerciale">
-          <button type="button" className={!trackingStatus ? styles.activeStage : ""} onClick={() => { setTrackingStatus(""); setTrackingOffset(0); }}>Toutes <span>{tracking?.counts.total ?? 0}</span></button>
-          {(Object.keys(qualificationLabels) as ProspectQualificationStatus[]).map((status) => <button type="button" key={status} className={trackingStatus === status ? styles.activeStage : ""} onClick={() => { setTrackingStatus(status); setTrackingOffset(0); }}>{qualificationLabels[status]} <span>{tracking?.counts.byStatus[status] ?? 0}</span></button>)}
+          <button type="button" className={!trackingStatus ? styles.activeStage : ""} onClick={() => { setTrackingStatus(""); setTrackingOffset(0); }}>Toutes <span>{stageTotal}</span></button>
+          {(Object.keys(qualificationLabels) as ProspectQualificationStatus[]).map((status) => <button type="button" key={status} className={trackingStatus === status ? styles.activeStage : ""} onClick={() => { setTrackingStatus(status); setTrackingOffset(0); }}>{qualificationLabels[status]} <span>{stageCounts?.[status] ?? 0}</span></button>)}
         </div> : null}
         <div className={styles.trackingSearch} role="search">
           <Search size={17} aria-hidden="true" />

@@ -47,6 +47,15 @@
   gap: 8px;
 }
 
+.historyLinks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px 13px;
+  max-width: 100%;
+}
+.historyLinks a, .collectiveQueueLink { min-height: 28px; display: inline-flex; align-items: center; }
+.collectiveQueueLink { width: fit-content; font-size: .79rem; }
+
 .heading h3, .heading p, .muted, .error { margin: 0; }
 .heading h3 { font-size: 1rem; }
 .heading p { margin-top: 3px; }

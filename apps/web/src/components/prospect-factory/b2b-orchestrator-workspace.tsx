@@ -23,9 +23,10 @@ import {
   type PipelineItem,
   type PipelineConfig,
 } from "@/lib/b2b-orchestrator-contract";
-import type { SourcingEntry } from "@/lib/prospect-sourcing-contract";
+import type { SourcingEntry, SourcingRun } from "@/lib/prospect-sourcing-contract";
 import styles from "./b2b-orchestrator-workspace.module.css";
 import { ProspectSourcingPanel } from "./prospect-sourcing-panel";
+import { sourcingApi, sourcingNumber } from "./prospect-sourcing-summary";
 import { StrategyMarkdown } from "./prospect-strategy-view";
 type Account = CompanyInput & {
   companyId: string;
@@ -48,11 +49,39 @@ const stageLabels = {
 const stateLabels = {
   queued: "En attente",
   running: "En cours",
-  completed: "Prêt à relire",
+  completed: "Dossier finalisé",
   needs_enrichment: "À enrichir",
   failed: "À reprendre",
   cancelled: "Annulé",
 };
+const queuePageSize = 25;
+const queueScopes = {
+  all: "Tous les dossiers",
+  pending: "Reste à traiter",
+  queued: "En attente",
+  running: "En cours",
+  blocked: "À compléter ou reprendre",
+  drafted: "Brouillons préparés",
+  completed: "Dossiers finalisés",
+  cancelled: "Annulés",
+};
+type QueueScope = keyof typeof queueScopes;
+const jobLabels: Record<PipelineJob["state"], string> = {
+  active: "Actif", paused: "En pause", completed: "Terminé", cancelled: "Annulé",
+};
+function inQueueScope(item: PipelineItem, scope: QueueScope) {
+  const blocked = item.state === "needs_enrichment" || item.state === "failed";
+  switch (scope) {
+    case "all": return true;
+    case "pending": return blocked || item.state === "queued" || item.state === "running";
+    case "blocked": return blocked;
+    case "drafted": return item.receipts.matchingPrepared === true;
+    default: return item.state === scope;
+  }
+}
+function searchable(value: string) {
+  return value.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase().trim();
+}
 const date = (v: string) =>
   new Date(v).toLocaleString("fr-FR", {
     timeZone: "Europe/Paris",
@@ -93,6 +122,13 @@ export function B2bOrchestratorWorkspace() {
     [selected, setSelected] = useState<Record<string, Account>>({}),
     [sourced, setSourced] = useState<Record<string, CompanyInput>>({}),
     [active, setActive] = useState<string | null>(null),
+    [collection, setCollection] = useState(""),
+    [collections, setCollections] = useState<SourcingRun[]>([]),
+    [queueScope, setQueueScope] = useState<QueueScope>("all"),
+    [queueQuery, setQueueQuery] = useState(""),
+    [queuePage, setQueuePage] = useState(1),
+    [lastRead, setLastRead] = useState<string | null>(null),
+    [loadError, setLoadError] = useState(""),
     [busy, setBusy] = useState(false),
     [preview, setPreview] = useState<PipelineItem | null>(null);
   const [config, setConfig] = useState<PipelineConfig>({
@@ -105,27 +141,62 @@ export function B2bOrchestratorWorkspace() {
   });
   const file = useRef<HTMLInputElement>(null),
     launchKey = useRef<string | null>(null),
-    dialog = useRef<HTMLDivElement>(null);
+    dialog = useRef<HTMLDivElement>(null),
+    runHeading = useRef<HTMLHeadingElement>(null),
+    readVersion = useRef({ value: 0 });
   const load = useCallback(async () => {
+    const version = ++readVersion.current.value;
     try {
       const d = await api<{ jobs: PipelineJob[]; settings: Settings }>(
         "/api/prospect-factory/crm/enrichment",
+        { signal: AbortSignal.timeout(20_000) },
       );
+      if (version !== readVersion.current.value) return;
       setJobs(d.jobs);
       setSettings(d.settings);
-      setActive((id) => id ?? d.jobs[0]?.id ?? null);
+      setLastRead(new Date().toISOString());
+      setLoadError("");
     } catch (e) {
-      setError((e as Error).message);
+      if (version === readVersion.current.value) setLoadError((e as Error).message);
     }
   }, []);
   useEffect(() => {
-    const initial = setTimeout(() => void load(), 0),
-      timer = setInterval(() => void load(), 4000);
+    let timer: ReturnType<typeof setTimeout>;
+    let stopped = false;
+    const versions = readVersion.current;
+    async function poll() {
+      if (document.visibilityState === "visible") await load();
+      if (!stopped) timer = setTimeout(poll, 8000);
+    }
+    const resume = () => {
+      if (document.visibilityState === "visible") void load();
+    };
+    timer = setTimeout(poll, 0);
+    document.addEventListener("visibilitychange", resume);
     return () => {
-      clearTimeout(initial);
-      clearInterval(timer);
+      stopped = true;
+      versions.value++;
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", resume);
     };
   }, [load]);
+  useEffect(() => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      const params = new URLSearchParams(window.location.search);
+      const requested = params.get("sourcingRun");
+      if (requested) setCollection(requested);
+      const status = params.get("preparationScope");
+      if (status && Object.hasOwn(queueScopes, status)) setQueueScope(status as QueueScope);
+      void sourcingApi<{ runs: SourcingRun[] }>("", { signal: controller.signal })
+        .then(({ runs }) => { if (!controller.signal.aborted) setCollections(runs); })
+        .catch(() => { /* Preparation remains available when the collection names cannot be loaded. */ });
+    }, 0);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, []);
   useEffect(() => {
     if (!preview) return;
     const previous = document.activeElement as HTMLElement | null,
@@ -182,8 +253,38 @@ export function B2bOrchestratorWorkspace() {
   }
   const manual = [...Object.values(selected).map((a) => ({ companyId: a.companyId })), ...parsed];
   const companies = distinctCompanyInputs([...Object.values(sourced), ...manual]);
-  const count = companies.length,
-    job = jobs.find((j) => j.id === active);
+  const count = companies.length;
+  const collectionIds = [...new Set(jobs.flatMap((job) =>
+    job.items.flatMap((item) => item.input.sourcingRunId ? [item.input.sourcingRunId] : []),
+  ))];
+  if (collection && !collectionIds.includes(collection)) collectionIds.push(collection);
+  const collectionName = (id: string) => collections.find((run) => run.id === id)?.request.name ?? "Collecte " + id.slice(0, 8);
+  const scopedJobs = collection ? jobs.filter((job) =>
+    job.items.some((item) => item.input.sourcingRunId === collection),
+  ) : jobs;
+  const job = scopedJobs.find((entry) => entry.id === active);
+  const items = (job ? [job] : scopedJobs).flatMap((entry) =>
+    entry.items.filter((item) => !collection || item.input.sourcingRunId === collection),
+  );
+  const queryKey = searchable(queueQuery);
+  const filtered = items.filter((item) => inQueueScope(item, queueScope) &&
+    (!queryKey || searchable([item.input.companyName, item.input.registrySiren, item.input.companyId].filter(Boolean).join(" ")).includes(queryKey)));
+  const pages = Math.max(1, Math.ceil(filtered.length / queuePageSize));
+  const pageNumber = Math.min(queuePage, pages);
+  const offset = (pageNumber - 1) * queuePageSize;
+
+  function changeQueueFilters(nextCollection: string, nextScope: QueueScope) {
+    if (nextCollection !== collection) setActive(null);
+    setCollection(nextCollection);
+    setQueueScope(nextScope);
+    setQueuePage(1);
+    const url = new URL(window.location.href);
+    if (nextCollection) url.searchParams.set("sourcingRun", nextCollection);
+    else url.searchParams.delete("sourcingRun");
+    if (nextScope === "all") url.searchParams.delete("preparationScope");
+    else url.searchParams.set("preparationScope", nextScope);
+    window.history.replaceState(window.history.state, "", url);
+  }
   function addSourced(entries: SourcingEntry[]) {
     const updated = { ...sourced };
     for (const { siren, companyInput } of entries) updated[siren] = companyInput;
@@ -217,8 +318,14 @@ export function B2bOrchestratorWorkspace() {
           }),
         },
       );
+      changeQueueFilters("", "all");
       setActive(d.job.id);
+      setQueueQuery("");
       setPreview(null);
+      window.requestAnimationFrame(() => {
+        runHeading.current?.focus({ preventScroll: true });
+        runHeading.current?.scrollIntoView({ block: "start" });
+      });
       setText("");
       setSelected({});
       setSourced({});
@@ -255,17 +362,11 @@ export function B2bOrchestratorWorkspace() {
       setError((e as Error).message);
     }
   }
-  const finished =
-    job?.items.filter((i) =>
-      ["completed", "needs_enrichment", "failed", "cancelled"].includes(
-        i.state,
-      ),
-    ).length ?? 0;
   return (
     <main className={styles.shell}>
       <header className={styles.topbar}>
-        <Link href="/prospects?workspace=tracking&crmView=emails">
-          <ArrowLeft size={17} /> Retour au CRM
+        <Link href="/prospects?workspace=tracking&crmView=prospecting">
+          <ArrowLeft size={17} /> Retour au pilotage
         </Link>
         <span>
           <span className={styles.dot} /> CARAAIOS / PROSPECTION
@@ -297,7 +398,11 @@ export function B2bOrchestratorWorkspace() {
           </button>
         </div>
       )}
-      <div className={styles.builder}>
+      <nav className={styles.jumpLinks} aria-label="Préparation des prospects">
+        <a href="#lots">Consulter les dossiers à traiter</a>
+        <a href="#nouveau-lot">Préparer un nouveau lot</a>
+      </nav>
+      <div className={styles.builder} id="nouveau-lot">
         <section className={styles.card}>
           <div className={styles.cardHeading}>
             <span className={styles.step}>01</span>
@@ -588,162 +693,157 @@ export function B2bOrchestratorWorkspace() {
           </p>
         </section>
       </div>
-      <section className={styles.runs}>
+      <section id="lots" className={styles.runs} aria-labelledby="preparation-follow-up">
         <div className={styles.sectionHeading}>
           <div>
-            <h2>Suivi des lots</h2>
+            <h2 id="preparation-follow-up" ref={runHeading} tabIndex={-1}>Dossiers de préparation</h2>
+            {lastRead && <p>Dernier relevé le {date(lastRead)} · heure de Paris</p>}
           </div>
-          <button onClick={() => void load()}>Actualiser</button>
+          <button type="button" onClick={() => void load()}>Actualiser la file</button>
         </div>
-        {!jobs.length ? (
+        {loadError && <p className={styles.error} role="alert">{loadError}{lastRead ? " Le relevé précédent reste affiché." : ""}</p>}
+        {!lastRead && !loadError && <p role="status">Chargement des dossiers…</p>}
+        {lastRead && !jobs.length ? (
           <div className={styles.empty}>
-            <FileText size={28} />
+            <FileText size={28} aria-hidden="true" />
             <h3>Aucun lot de préparation</h3>
-            <p>
-              Ajoutez les entreprises ci-dessus. Les résultats et leurs sources
-              resteront accessibles ici et dans le CRM.
-            </p>
+            <a href="#nouveau-lot">Préparer un lot</a>
           </div>
-        ) : (
-          <div className={styles.runLayout}>
-            <aside className={styles.runList}>
-              {jobs.map((j) => (
-                <button
-                  key={j.id}
-                  onClick={() => {
-                    setActive(j.id);
-                    setPreview(null);
-                  }}
-                  className={active === j.id ? styles.selected : ""}
-                >
-                  <strong>
-                    {j.items.length} entreprise{j.items.length > 1 ? "s" : ""}
-                  </strong>
-                  <span>{date(j.createdAt)}</span>
-                  <small>
-                    {j.state === "active"
-                      ? "Traitement en cours"
-                      : j.state === "paused"
-                        ? "En pause"
-                        : j.state === "cancelled"
-                          ? "Annulé"
-                          : "Traitement terminé"}
-                  </small>
+        ) : null}
+        {jobs.length > 0 && (
+          <div className={styles.runDetail}>
+            <div className={styles.queueControls}>
+              <label>Collecte
+                <select value={collection} onChange={(event) => changeQueueFilters(event.target.value, queueScope)}>
+                  <option value="">Tous les lots affichés</option>
+                  {collectionIds.map((id) => <option key={id} value={id}>{collectionName(id)}</option>)}
+                </select>
+              </label>
+              <label>Lot de préparation
+                <select value={job?.id ?? ""} onChange={(event) => { setActive(event.target.value || null); setQueuePage(1); }}>
+                  <option value="">Tous les lots de ce périmètre</option>
+                  {scopedJobs.map((entry, index) => <option key={entry.id} value={entry.id}>
+                    Lot {scopedJobs.length - index} · {sourcingNumber.format(entry.items.length)} dossiers · {jobLabels[entry.state]}
+                  </option>)}
+                </select>
+              </label>
+              <label>État du dossier
+                <select value={queueScope} onChange={(event) => changeQueueFilters(collection, event.target.value as QueueScope)}>
+                  {Object.entries(queueScopes).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+                </select>
+              </label>
+              <label>Rechercher un dossier
+                <input type="search" value={queueQuery} placeholder="Entreprise ou SIREN"
+                  onChange={(event) => { setQueueQuery(event.target.value); setQueuePage(1); }} />
+              </label>
+            </div>
+            <div className={styles.queueCounts} aria-label="Compteurs de préparation">
+              {(["pending", "queued", "running", "blocked", "drafted"] as const).map((scope) => (
+                <button key={scope} type="button" aria-pressed={queueScope === scope}
+                  onClick={() => changeQueueFilters(collection, queueScope === scope ? "all" : scope)}>
+                  <strong>{sourcingNumber.format(items.filter((item) => inQueueScope(item, scope)).length)}</strong>
+                  <span>{queueScopes[scope]}</span>
                 </button>
               ))}
-            </aside>
+            </div>
             {job && (
-              <div className={styles.runDetail}>
-                <div className={styles.runHeading}>
-                  <div>
-                    <h3>
-                      {finished} / {job.items.length} entreprise
-                      {job.items.length > 1 ? "s" : ""} traitée
-                      {job.items.length > 1 ? "s" : ""}
-                    </h3>
-                    <p>
-                      {job.state === "paused"
-                        ? "Les nouvelles étapes sont en pause."
-                        : "Les étapes validées sont conservées à chaque reprise."}
-                    </p>
-                  </div>
-                  <div className={styles.actions}>
-                    {job.items.some((item) => item.receipts.matchingPrepared) ? (
-                      <Link href={`/prospects?workspace=tracking&crmView=emails&crmEmailTab=review&crmEmailBatch=${job.id}`}>
-                        Ouvrir les cartes signées
-                      </Link>
-                    ) : null}
-                    {job.state === "active" ? (
-                      <button
-                        disabled={busy}
-                        onClick={() => void control("pause")}
-                      >
-                        <Pause size={14} /> Pause
-                      </button>
-                    ) : job.state === "paused" ? (
-                      <button
-                        disabled={busy}
-                        onClick={() => void control("resume")}
-                      >
-                        <Play size={14} /> Reprendre
-                      </button>
-                    ) : null}
-                    {job.items.some((i) => i.state === "failed") && (
-                      <button
-                        disabled={busy}
-                        onClick={() => void control("retry")}
-                      >
-                        Reprendre les erreurs
-                      </button>
-                    )}
-                    {["active", "paused"].includes(job.state) && (
-                      <button
-                        disabled={busy}
-                        onClick={() => void control("cancel")}
-                      >
-                        Arrêter
-                      </button>
-                    )}
-                    <a
-                      href={`/api/prospect-factory/crm/enrichment/${job.id}/export`}
+              <div className={styles.runHeading}>
+                <p>{jobLabels[job.state]} · Créé le {date(job.createdAt)}</p>
+                <div className={styles.actions}>
+                  {job.items.some((item) => item.receipts.matchingPrepared) ? (
+                    <Link href={`/prospects?workspace=tracking&crmView=emails&crmEmailTab=review&crmEmailBatch=${job.id}`}>
+                      Ouvrir les brouillons à relire
+                    </Link>
+                  ) : null}
+                  {job.state === "active" ? (
+                    <button
+                      disabled={busy}
+                      onClick={() => void control("pause")}
                     >
-                      Exporter .md
-                    </a>
-                  </div>
-                </div>
-                <div className={styles.progress}>
-                  <span
-                    style={{ width: `${(finished / job.items.length) * 100}%` }}
-                  />
-                </div>
-                <div className={styles.pipeline}>
-                  {Object.entries(stageLabels).map(([k, v], i) => (
-                    <span key={k}>
-                      <b>{i + 1}</b>
-                      {v}
-                    </span>
-                  ))}
-                </div>
-                <div className={styles.items}>
-                  {job.items.map((item) => (
-                    <article key={item.id}>
-                      <div className={styles.itemName}>
-                        <strong>
-                          {item.input.companyName ?? "Compte CRM"}
-                        </strong>
-                        <small>{stageLabels[item.stage]}</small>
-                      </div>
-                      <span className={`${styles.state} ${styles[item.state]}`}>
-                        {item.state === "running" && (
-                          <LoaderCircle size={13} className={styles.spin} />
-                        )}{" "}
-                        {stateLabels[item.state]}
-                      </span>
-                      <div className={styles.itemActions}>
-                        <button onClick={() => void show(item)}>
-                          Voir le dossier
-                        </button>
-                        {item.prospectId && (
-                          <Link
-                            href={`/prospects?workspace=tracking&crmView=market&crmDrawer=${item.prospectId}&crmDrawerTab=strategy`}
-                          >
-                            Fiche CRM <ArrowRight size={13} />
-                          </Link>
-                        )}
-                      </div>
-                      {item.error && (
-                        <p className={styles.itemError}>{item.error}</p>
-                      )}
-                      {typeof item.receipts.matchingSkipped === "string" && (
-                        <p className={styles.itemInfo}>
-                          {item.receipts.matchingSkipped}
-                        </p>
-                      )}
-                    </article>
-                  ))}
+                      <Pause size={14} /> Pause
+                    </button>
+                  ) : job.state === "paused" ? (
+                    <button
+                      disabled={busy}
+                      onClick={() => void control("resume")}
+                    >
+                      <Play size={14} /> Reprendre
+                    </button>
+                  ) : null}
+                  {job.items.some((i) => i.state === "failed") && (
+                    <button
+                      disabled={busy}
+                      onClick={() => void control("retry")}
+                    >
+                      Reprendre les erreurs
+                    </button>
+                  )}
+                  {["active", "paused"].includes(job.state) && (
+                    <button
+                      disabled={busy}
+                      onClick={() => void control("cancel")}
+                    >
+                      Arrêter
+                    </button>
+                  )}
+                  <a
+                    href={`/api/prospect-factory/crm/enrichment/${job.id}/export`}
+                  >
+                    Exporter .md
+                  </a>
                 </div>
               </div>
             )}
+            <p className={styles.queueTally}>
+              {sourcingNumber.format(filtered.length)} dossier{filtered.length === 1 ? "" : "s"}
+              {filtered.length !== items.length ? ` sur ${sourcingNumber.format(items.length)}` : ""} dans ce périmètre
+            </p>
+            <div className={styles.items}>
+              {filtered.slice(offset, offset + queuePageSize).map((item) => {
+                const companyId = item.prospectId ?? item.input.companyId;
+                const matchingNote = typeof item.receipts.matchingSkipped === "string" ? item.receipts.matchingSkipped : null;
+                return <article key={item.id}>
+                  <div className={styles.itemName}>
+                    <strong>{item.input.companyName ?? "Entreprise du CRM"}</strong>
+                    <small>{[item.input.registrySiren ? "SIREN " + item.input.registrySiren : null, stageLabels[item.stage]].filter(Boolean).join(" · ")}</small>
+                  </div>
+                  <span className={`${styles.state} ${styles[item.state]}`}>
+                    {item.state === "running" && <LoaderCircle size={13} className={styles.spin} aria-hidden="true" />}
+                    {stateLabels[item.state]}
+                  </span>
+                  <div className={styles.itemActions}>
+                    <button type="button" onClick={() => void show(item)}>Voir le dossier</button>
+                    {companyId && (
+                      <Link href={`/prospects?workspace=tracking&crmView=market&crmDrawer=${companyId}&crmDrawerTab=strategy`}>
+                        Fiche CRM <ArrowRight size={13} />
+                      </Link>
+                    )}
+                    {item.receipts.matchingPrepared === true && (
+                      <Link href={`/prospects?workspace=tracking&crmView=emails&crmEmailTab=review&crmEmailBatch=${item.jobId}`}>
+                        Brouillons du lot <ArrowRight size={13} />
+                      </Link>
+                    )}
+                  </div>
+                  {item.error && <p className={styles.itemError}>{item.error}</p>}
+                  {matchingNote && matchingNote !== item.error && <p className={styles.itemInfo}>{matchingNote}</p>}
+                </article>;
+              })}
+            </div>
+            {!filtered.length && (
+              <div className={styles.noMatches}>
+                <p>{items.length ? "Aucun dossier pour ces filtres." : "Aucun dossier de préparation pour cette collecte."}</p>
+                {!items.length && collection && (
+                  <Link href={`/prospects/enrichment?sourcingRun=${encodeURIComponent(collection)}#sourcing`}>
+                    Voir les entreprises collectées
+                  </Link>
+                )}
+              </div>
+            )}
+            {pages > 1 && <nav aria-label="Pagination des dossiers" className={styles.queuePagination}>
+              <button type="button" disabled={pageNumber === 1} onClick={() => setQueuePage(pageNumber - 1)}>Précédent</button>
+              <span>Page {pageNumber} sur {pages}</span>
+              <button type="button" disabled={pageNumber === pages} onClick={() => setQueuePage(pageNumber + 1)}>Suivant</button>
+            </nav>}
           </div>
         )}
       </section>

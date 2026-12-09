@@ -124,7 +124,7 @@ export async function GET(request: NextRequest) {
       offset
     };
     const result = board === "1" ? listProspectKanban(options, columnOffsets) : listProspects(options);
-    return NextResponse.json({ ...result, reconciliation, filterOptions: getProspectFilterOptions(), counts: getPipelineCounts() }, { headers: { "Cache-Control": "no-store" } });
+    return NextResponse.json({ ...result, reconciliation, filterOptions: getProspectFilterOptions(), counts: getPipelineCounts(undefined, options) }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     console.error("Prospect CRM list failed", error instanceof Error ? error.name : "UnknownError");
     return crmError("Le suivi commercial n’a pas pu être chargé.", 503, "CRM_LIST_FAILED");

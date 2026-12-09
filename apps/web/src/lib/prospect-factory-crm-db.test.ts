@@ -388,6 +388,7 @@ describe("Prospect Factory CRM persistence", () => {
       totalActivities: 2,
       approachEvents: 1,
       approachedProspects: 1,
+      activityEvidence: { approachedCompanies: 1, approachEvents: 1, outboundEmails: 1, gmailConfirmedSends: 0 },
       byType: { call: 1, email: 1 }
     });
     expect(stats.byDay).toEqual([
@@ -774,6 +775,23 @@ describe("Prospect Factory CRM persistence", () => {
       firstApproachedAt: "2026-03-29T21:30:00.000Z",
       lastApproachedAt: "2026-03-30T10:00:00.000Z"
     });
+  });
+
+  it("distinguishes real approaches from stage labels and uses the requested reporting timezone", () => {
+    const account = crm.addProspect({ warehouseId: "engaged", snapshot: snapshot({ companyName: "Compte sollicité" }) });
+    crm.addProspect({ warehouseId: "label-only", snapshot: snapshot({ companyName: "Compte étiqueté", dedupeKey: "label-only" }), qualification: { status: "contacted" } });
+    for (const idempotencyKey of ["approach:first", "approach:second"]) {
+      crm.addProspectActivity(account.id, { type: "email", direction: "outbound", body: "Message envoyé", idempotencyKey,
+        occurredAt: "2026-09-06T22:30:00.000Z", reportingTimezone: "America/Guadeloupe", actorRole: "DATA_ADMIN" });
+    }
+    const stats = crm.getProspectActivityStats("2026-09-06T22:00:00.000Z", "2026-09-13T22:00:00.000Z", "Europe/Paris");
+    expect(stats).toMatchObject({ approachEvents: 2, followUpApproachEvents: 1, newContactsApproached: 1, newAccountsApproached: 1 });
+    expect(stats.byDay.map((bucket) => bucket.date)).toEqual(["2026-09-07"]);
+    const counts = crm.getPipelineCounts("2026-09-13T22:00:00.000Z", { query: "sollicité", status: "contacted" });
+    expect(counts.activityEvidence.approachedCompanies).toBe(1);
+    expect(counts.byStatus.contacted).toBe(1);
+    expect(counts.filteredByStatus.to_qualify).toBe(1);
+    expect(counts.filteredByStatus.contacted).toBe(0);
   });
 
   it("attaches an unambiguous approach to the sole contact and requires a contact for multi-contact accounts", () => {

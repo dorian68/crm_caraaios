@@ -381,6 +381,7 @@
 }
 .runs {
   margin-top: 48px;
+  scroll-margin-top: 16px;
 }
 .sectionHeading {
   display: flex;
@@ -389,8 +390,10 @@
   margin-bottom: 20px;
   gap: 12px;
 }
-.sectionHeading .eyebrow {
-  margin-bottom: 8px;
+.sectionHeading p {
+  margin: 6px 0 0;
+  font-size: 12px;
+  color: var(--muted);
 }
 .sectionHeading h2 {
   font-size: 22px;
@@ -416,40 +419,6 @@
   font-size: 12px;
   line-height: 1.7;
 }
-.runLayout {
-  display: grid;
-  grid-template-columns: 225px minmax(0, 1fr);
-  gap: 18px;
-}
-.runList {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  max-height: 650px;
-  overflow: auto;
-}
-.runList button {
-  display: grid;
-  text-align: left;
-  gap: 7px;
-  background: #fff;
-  border: 1px solid var(--line);
-  padding: 16px;
-  border-radius: 10px;
-  color: var(--ink);
-}
-.runList button.selected {
-  border-color: #547c62;
-  background: #edf3ed;
-}
-.runList strong {
-  font-size: 13px;
-}
-.runList span,
-.runList small {
-  font-size: 10px;
-  color: var(--muted);
-}
 .runDetail {
   background: #fff;
   border: 1px solid var(--line);
@@ -463,10 +432,6 @@
   gap: 15px;
   align-items: flex-start;
 }
-.runHeading h3 {
-  font-size: 15px;
-  margin: 0 0 7px;
-}
 .runHeading p {
   font-size: 11px;
   color: var(--muted);
@@ -477,41 +442,85 @@
   flex-wrap: wrap;
   gap: 6px;
 }
-.progress {
-  height: 5px;
-  background: #ecf1ec;
-  border-radius: 6px;
-  margin: 23px 0;
-}
-.progress span {
-  height: 100%;
-  background: #5a8b67;
-  display: block;
-  border-radius: 6px;
-  transition: width 0.3s;
-}
-.pipeline {
+.jumpLinks {
   display: flex;
-  gap: 12px;
   flex-wrap: wrap;
-  border-bottom: 1px solid var(--line);
-  padding-bottom: 20px;
+  gap: 8px 18px;
+  margin-bottom: 18px;
+  font-size: 13px;
 }
-.pipeline span {
-  font-size: 9px;
-  display: flex;
-  gap: 5px;
-  align-items: center;
-  color: var(--muted);
+.jumpLinks a, .empty a {
+  color: #335b43;
+  font-weight: 650;
 }
-.pipeline b {
+.queueControls {
   display: grid;
-  place-items: center;
-  width: 17px;
-  height: 17px;
-  background: #edf3ed;
-  border-radius: 50%;
-  font-size: 8px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
+  gap: 12px;
+}
+.queueControls label {
+  min-width: 0;
+  display: grid;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 650;
+}
+.queueControls :is(select, input) {
+  min-width: 0;
+  min-height: 42px;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 8px 10px;
+  border: 1px solid #d5dfdc;
+  border-radius: 8px;
+  background: #fcfdfc;
+  color: var(--ink);
+  font-size: 13px;
+}
+.queueCounts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 138px), 1fr));
+  gap: 8px;
+  margin: 16px 0;
+}
+.queueCounts button {
+  display: grid;
+  gap: 5px;
+  align-content: start;
+  min-height: 70px;
+  text-align: left;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: var(--ink);
+  background: #f7faf7;
+  padding: 10px 12px;
+}
+.queueCounts button[aria-pressed="true"] {
+  border-color: #467f60;
+  background: #e7f2e8;
+}
+.queueCounts strong { font-size: 21px; }
+.queueCounts span { color: #456156; font-size: 12px; }
+.queueTally, .noMatches { color: var(--muted); font-size: 13px; }
+.queueTally { margin: 15px 0 0; padding: 10px 0; border-top: 1px solid var(--line); }
+.noMatches { margin: 12px 0; }
+.queuePagination {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  justify-content: flex-end;
+  margin-top: 14px;
+  font-size: 12px;
+}
+.queuePagination button {
+  min-height: 40px;
+  background: white;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  padding: 0 9px;
+  color: var(--ink);
+  font-size: 12px;
 }
 .items article {
   padding: 17px 0;
@@ -732,14 +741,8 @@
   .card {
     padding: 22px;
   }
-  .runLayout {
-    grid-template-columns: 180px minmax(0, 1fr);
-  }
   .runHeading {
     flex-direction: column;
-  }
-  .pipeline {
-    gap: 10px;
   }
 }
 @media (max-width: 700px) {
@@ -789,17 +792,6 @@
   .launch {
     min-height: 48px;
   }
-  .runLayout {
-    grid-template-columns: 1fr;
-  }
-  .runList {
-    flex-direction: row;
-    overflow: auto;
-    max-height: none;
-  }
-  .runList button {
-    min-width: 170px;
-  }
   .runDetail {
     padding: 18px;
   }
@@ -829,12 +821,6 @@
   }
   .runs {
     margin-top: 30px;
-  }
-  .pipeline {
-    gap: 9px;
-  }
-  .pipeline span {
-    font-size: 8px;
   }
 }
 

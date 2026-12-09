@@ -54,6 +54,7 @@ import {
   type ProspectActivity,
   type ProspectActivityActionKind,
   type ProspectActivityDirection,
+  type ProspectActivityEvidence,
   type ProspectActivityOutcome,
   type ProspectActivityType,
   type ProspectActivityWriteResult,
@@ -1932,8 +1933,7 @@ export function getProspectFilterOptions(): ProspectCrmFilterOptions {
   };
 }
 
-export function listProspects(options: ListProspectsOptions = {}): ProspectListResult {
-  const db = getDatabase();
+function prospectListWhere(options: ListProspectsOptions) {
   const clauses: string[] = [];
   const parameters: SQLInputValue[] = [];
   const statuses = asList(options.status);
@@ -1998,6 +1998,12 @@ export function listProspects(options: ListProspectsOptions = {}): ProspectListR
   }
 
   const where = clauses.length ? `WHERE ${clauses.join(" AND ")}` : "";
+  return { where, parameters };
+}
+
+export function listProspects(options: ListProspectsOptions = {}): ProspectListResult {
+  const db = getDatabase();
+  const { where, parameters } = prospectListWhere(options);
   const requestedLimit = Number.isFinite(options.limit) ? Math.trunc(options.limit!) : 50;
   const requestedOffset = Number.isSafeInteger(options.offset) ? options.offset! : 0;
   const limit = Math.max(1, Math.min(200, requestedLimit));
@@ -2977,12 +2983,48 @@ function localCalendarDate(iso: string, timezone: string) {
   return `${part("year")}-${part("month")}-${part("day")}`;
 }
 
-function safeEventTimezone(value: unknown, fallback: string) {
-  try {
-    return canonicalTimezone(nullableString(value) ?? fallback);
-  } catch {
-    return fallback;
+/** Deduplicate Gmail confirmations across the matching and scheduler tables. */
+export function listConfirmedGmailReceipts(db = getDatabase()) {
+  type Receipt = { prospectId: string; reviewKey: string; providerMessageId: string; sentAt: string; senderEmail: string | null };
+  const receipts = new Map<string, Receipt>();
+  for (const [table, sender] of [
+    ["prospect_factory_email_deliveries", "sender_email"],
+    ["prospect_factory_email_schedules", "json_extract(payload_json, '$.senderEmail')"]
+  ] as const) {
+    if (!tableHasColumn(db, table, "sent_at")) continue;
+    const rows = db.prepare(`SELECT prospect_id AS prospectId, review_key AS reviewKey, provider_message_id AS providerMessageId,
+      sent_at AS sentAt, ${sender} AS senderEmail
+      FROM ${table} WHERE state='sent' AND NULLIF(TRIM(provider_message_id),'') IS NOT NULL AND sent_at IS NOT NULL
+      ORDER BY sent_at DESC, id DESC`).all() as Receipt[];
+    for (const receipt of rows) {
+      if (receipts.has(receipt.providerMessageId) || !Number.isFinite(Date.parse(receipt.sentAt))) continue;
+      receipts.set(receipt.providerMessageId, { ...receipt, sentAt: canonicalDateTime(receipt.sentAt) });
+    }
   }
+  return [...receipts.values()];
+}
+
+function getActivityEvidence(db: DatabaseSync, to: string, from?: string): ProspectActivityEvidence {
+  const matchFrom = from ? "AND occurred_at >= ?" : "";
+  const endComparison = from ? "<" : "<=";
+  const bounds = from ? [to, from] : [to];
+  const rows = db.prepare(`SELECT prospect_id, COUNT(*) AS approaches,
+    SUM(CASE WHEN activity_type='email' AND direction='outbound' THEN 1 ELSE 0 END) AS emails
+    FROM prospect_factory_activities WHERE action_kind='approach' AND occurred_at ${endComparison} ? ${matchFrom} GROUP BY prospect_id`)
+    .all(...bounds) as Array<{ prospect_id: string; approaches: number; emails: number }>;
+  const created = db.prepare(`SELECT COUNT(*) AS total FROM prospect_factory_prospects WHERE created_at ${endComparison} ? ${from ? "AND created_at >= ?" : ""}`)
+    .get(...bounds) as { total: number };
+  const qualified = db.prepare(`SELECT COUNT(DISTINCT prospect_id) AS total FROM prospect_factory_activities
+    WHERE event_type='qualified' AND occurred_at ${endComparison} ? ${matchFrom}`).get(...bounds) as { total: number };
+  const receipts = listConfirmedGmailReceipts(db).filter((receipt) => from ? receipt.sentAt < to && receipt.sentAt >= from : receipt.sentAt <= to);
+  return {
+    createdCompanies: created.total,
+    qualifiedCompanies: qualified.total,
+    approachedCompanies: new Set([...rows.map((row) => row.prospect_id), ...receipts.map((receipt) => receipt.prospectId)]).size,
+    approachEvents: rows.reduce((total, row) => total + row.approaches, 0),
+    outboundEmails: rows.reduce((total, row) => total + row.emails, 0),
+    gmailConfirmedSends: receipts.length
+  };
 }
 
 /**
@@ -2990,7 +3032,7 @@ function safeEventTimezone(value: unknown, fallback: string) {
  * and new-account metrics are based on the *historical first* `approach` event,
  * not a status transition or a later follow-up. The caller supplies a local
  * ISO-week window (Europe/Paris by default in the route) and daily buckets use
- * the reporting timezone copied to each event.
+ * the same reporting timezone as that window.
  */
 export function getProspectActivityStats(
   from: string,
@@ -3025,7 +3067,7 @@ export function getProspectActivityStats(
   };
 
   const activityRows = db.prepare(`
-    SELECT id, prospect_id, contact_id, activity_type, action_kind, occurred_at, reporting_timezone
+    SELECT id, prospect_id, contact_id, activity_type, action_kind, occurred_at
     FROM prospect_factory_activities
     WHERE occurred_at >= ? AND occurred_at < ?
     ORDER BY occurred_at ASC, recorded_at ASC, id ASC
@@ -3036,41 +3078,22 @@ export function getProspectActivityStats(
     activity_type: ProspectActivityType;
     action_kind: ProspectActivityActionKind;
     occurred_at: string;
-    reporting_timezone: string | null;
   }>;
-  const firstContactRows = db.prepare(`
-    SELECT prospect_id, contact_id, MIN(occurred_at) AS occurred_at, MIN(reporting_timezone) AS reporting_timezone
-    FROM prospect_factory_activities
-    WHERE action_kind = 'approach'
-    GROUP BY prospect_id, COALESCE(contact_id, 'legacy:' || prospect_id)
-    HAVING MIN(occurred_at) >= ? AND MIN(occurred_at) < ?
-  `).all(normalizedFrom, normalizedTo) as Array<{
-    prospect_id: string;
-    contact_id: string | null;
-    occurred_at: string;
-    reporting_timezone: string | null;
-  }>;
-  const firstAccountRows = db.prepare(`
-    SELECT prospect_id, MIN(occurred_at) AS occurred_at, MIN(reporting_timezone) AS reporting_timezone
-    FROM prospect_factory_activities
-    WHERE action_kind = 'approach'
-    GROUP BY prospect_id
-    HAVING MIN(occurred_at) >= ? AND MIN(occurred_at) < ?
-  `).all(normalizedFrom, normalizedTo) as Array<{
-    prospect_id: string;
-    occurred_at: string;
-    reporting_timezone: string | null;
-  }>;
-  const firstContactInstants = db.prepare(`
-    SELECT prospect_id, contact_id, MIN(occurred_at) AS occurred_at
-    FROM prospect_factory_activities
-    WHERE action_kind = 'approach'
-    GROUP BY prospect_id, COALESCE(contact_id, 'legacy:' || prospect_id)
-  `).all() as Array<{ prospect_id: string; contact_id: string | null; occurred_at: string }>;
-  const contactFirstAt = new Map(firstContactInstants.map((row) => [
-    `${row.prospect_id}:${row.contact_id ?? `legacy:${row.prospect_id}`}`,
-    row.occurred_at
-  ]));
+  const firstApproaches = db.prepare(`
+    SELECT id, prospect_id, occurred_at FROM (
+      SELECT id, prospect_id, occurred_at, recorded_at,
+        ROW_NUMBER() OVER (PARTITION BY prospect_id, contact_id ORDER BY occurred_at, recorded_at, id) AS position
+      FROM prospect_factory_activities WHERE action_kind='approach' AND occurred_at < ?
+    ) WHERE position=1 ORDER BY occurred_at, recorded_at, id
+  `).all(normalizedTo) as Array<{ id: string; prospect_id: string; occurred_at: string }>;
+  const firstContactIds = new Set(firstApproaches.map((row) => row.id));
+  const firstAccountIds = new Set<string>();
+  const firstAccountRows = firstApproaches.filter((row) => {
+    if (firstAccountIds.has(row.prospect_id)) return false;
+    firstAccountIds.add(row.prospect_id);
+    return row.occurred_at >= normalizedFrom;
+  });
+  const firstContactRows = firstApproaches.filter((row) => row.occurred_at >= normalizedFrom);
 
   type DailyBucket = ProspectActivityStats["byDay"][number];
   const daily = new Map<string, DailyBucket>();
@@ -3093,25 +3116,24 @@ export function getProspectActivityStats(
   let approachEvents = 0;
   let followUpApproachEvents = 0;
   for (const row of activityRows) {
-    const date = localCalendarDate(row.occurred_at, safeEventTimezone(row.reporting_timezone, normalizedTimezone));
+    const date = localCalendarDate(row.occurred_at, normalizedTimezone);
     const bucket = bucketFor(date);
     bucket.activities += 1;
     if (row.action_kind === "approach") {
       approachEvents += 1;
       bucket.approachEvents += 1;
-      const key = `${row.prospect_id}:${row.contact_id ?? `legacy:${row.prospect_id}`}`;
-      if (contactFirstAt.get(key) !== row.occurred_at) {
+      if (!firstContactIds.has(row.id)) {
         followUpApproachEvents += 1;
         bucket.followUpApproachEvents += 1;
       }
     }
   }
   for (const row of firstContactRows) {
-    const date = localCalendarDate(row.occurred_at, safeEventTimezone(row.reporting_timezone, normalizedTimezone));
+    const date = localCalendarDate(row.occurred_at, normalizedTimezone);
     bucketFor(date).newContactsApproached += 1;
   }
   for (const row of firstAccountRows) {
-    const date = localCalendarDate(row.occurred_at, safeEventTimezone(row.reporting_timezone, normalizedTimezone));
+    const date = localCalendarDate(row.occurred_at, normalizedTimezone);
     const bucket = bucketFor(date);
     bucket.newAccountsApproached += 1;
     bucket.approachedProspects += 1;
@@ -3138,6 +3160,7 @@ export function getProspectActivityStats(
     approachedProspects: firstAccountRows.length,
     statusChanges: Number(totals.status_changes ?? 0),
     enrichmentUpdates: Number(totals.enrichment_updates ?? 0),
+    activityEvidence: getActivityEvidence(db, normalizedTo, normalizedFrom),
     byDay: [...daily.values()].sort((left, right) => left.date.localeCompare(right.date)),
     byType
   };
@@ -3180,7 +3203,7 @@ export function getTrackingByWarehouseIds(warehouseIds: readonly string[]): Reco
   return result;
 }
 
-export function getPipelineCounts(referenceTime = now()): ProspectPipelineCounts {
+export function getPipelineCounts(referenceTime = now(), filters: ListProspectsOptions = {}): ProspectPipelineCounts {
   assertOptionalDate("referenceTime", referenceTime);
   const db = getDatabase();
   const byStatus = Object.fromEntries(
@@ -3197,6 +3220,15 @@ export function getPipelineCounts(referenceTime = now()): ProspectPipelineCounts
     GROUP BY qualification_status
   `).all() as Array<{ qualification_status: ProspectQualificationStatus; total: number }>;
   for (const row of statusRows) byStatus[row.qualification_status] = Number(row.total);
+
+  const { where: filteredWhere, parameters: filteredParameters } = prospectListWhere({ ...filters, status: undefined });
+  const filteredByStatus = { ...byStatus };
+  if (filteredWhere) {
+    for (const status of PROSPECT_QUALIFICATION_STATUSES) filteredByStatus[status] = 0;
+    const filteredRows = db.prepare(`SELECT qualification_status, COUNT(*) AS total
+      FROM prospect_factory_prospects ${filteredWhere} GROUP BY qualification_status`).all(...filteredParameters) as typeof statusRows;
+    for (const row of filteredRows) filteredByStatus[row.qualification_status] = Number(row.total);
+  }
 
   const priorityRows = db.prepare(`
     SELECT priority, COUNT(*) AS total
@@ -3244,13 +3276,15 @@ export function getPipelineCounts(referenceTime = now()): ProspectPipelineCounts
   return {
     total: Number(totals.total),
     byStatus,
+    filteredByStatus,
     byPriority,
     byTier,
     overdueNextActions: Number(totals.overdue_next_actions ?? 0),
     withoutNextAction: Number(totals.without_next_action ?? 0),
     pipelineValue: Number(totals.pipeline_value ?? 0),
     weightedPipelineValue: Number(totals.weighted_pipeline_value ?? 0),
-    wonValue: Number(totals.won_value ?? 0)
+    wonValue: Number(totals.won_value ?? 0),
+    activityEvidence: getActivityEvidence(db, canonicalDateTime(referenceTime))
   };
 }
 
@@ -3464,11 +3498,11 @@ function emptyMarketMetrics(): MarketMetrics {
   };
 }
 
-function addMarketMetric(target: MarketMetrics, row: ProspectRow) {
+function addMarketMetric(target: MarketMetrics, row: ProspectRow, confirmedAccounts: ReadonlySet<string>) {
   const status = String(row.qualification_status);
   const potential = Number(row.potential_value ?? 0);
-  const contacted = Number(row.contacted) > 0;
-  const responded = Number(row.responded) > 0;
+  const contacted = Number(row.approached) > 0 || confirmedAccounts.has(String(row.id));
+  const responded = contacted && Number(row.responded) > 0;
   target.accountCount += 1;
   target.contactCount += Number(row.contact_count ?? 0) + Number(row.legacy_contact_count ?? 0);
   if (contacted) target.contactedCount += 1;
@@ -3488,6 +3522,8 @@ function finishMarketMetrics(metrics: MarketMetrics) {
 
 export function getMarketOverview(): MarketOverview {
   const db = getDatabase();
+  const asOf = now();
+  const confirmedAccounts = new Set(listConfirmedGmailReceipts(db).filter((receipt) => receipt.sentAt < asOf).map((receipt) => receipt.prospectId));
   const icps = listIcps().map((icp) => ({
     ...icp,
     metrics: emptyMarketMetrics(),
@@ -3513,26 +3549,24 @@ export function getMarketOverview(): MarketOverview {
             AND LOWER(TRIM(COALESCE(c.email, ''))) = LOWER(TRIM(COALESCE(p.email, p.source_email, '')))
         )
         THEN 1 ELSE 0 END AS legacy_contact_count,
-      (p.qualification_status IN ('contacted', 'in_conversation', 'opportunity', 'won', 'lost')
-        OR EXISTS(SELECT 1 FROM prospect_factory_activities a WHERE a.prospect_id=p.id
-          AND (a.action_kind='approach' OR a.outcome IN ('replied', 'interested', 'meeting_booked')
-            OR (a.direction='inbound' AND a.activity_type IN ('email', 'call', 'meeting'))))) AS contacted,
       EXISTS(SELECT 1 FROM prospect_factory_activities a WHERE a.prospect_id=p.id
-        AND (a.outcome IN ('replied', 'interested', 'meeting_booked')
-          OR (a.direction='inbound' AND a.activity_type IN ('email', 'call', 'meeting')))) AS responded,
+        AND a.action_kind='approach' AND a.occurred_at < ?) AS approached,
+      EXISTS(SELECT 1 FROM prospect_factory_activities a WHERE a.prospect_id=p.id
+        AND a.occurred_at < ? AND (a.direction='inbound' OR a.action_kind='approach')
+        AND a.outcome IN ('replied', 'interested', 'meeting_booked', 'not_interested')) AS responded,
       (SELECT COUNT(*) FROM prospect_factory_activities a WHERE a.prospect_id=p.id
         AND (a.activity_type='meeting' OR a.event_type='meeting_booked' OR a.outcome='meeting_booked')) AS meeting_count
     FROM prospect_factory_prospects p
     LEFT JOIN prospect_factory_icp_segments s ON s.id=p.segment_id
-  `).all() as ProspectRow[];
+  `).all(asOf, asOf) as ProspectRow[];
   for (const row of rows) {
     const segment = segmentById.get(String(row.segment_id));
     const icp = icpById.get(String(row.icp_id));
     if (segment && icp) {
-      addMarketMetric(segment.metrics, row);
-      addMarketMetric(icp.metrics, row);
+      addMarketMetric(segment.metrics, row, confirmedAccounts);
+      addMarketMetric(icp.metrics, row, confirmedAccounts);
     } else {
-      addMarketMetric(unclassified, row);
+      addMarketMetric(unclassified, row, confirmedAccounts);
     }
   }
   finishMarketMetrics(unclassified);

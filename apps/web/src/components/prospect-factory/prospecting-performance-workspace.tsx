@@ -23,6 +23,7 @@ type AccountResult = {
   bounce: boolean;
   firstSendLink?: string | null;
   firstReplyLink?: string | null;
+  recentReturn?: ProspectingPerformance["returns"][number];
 };
 
 const endpoint = "/api/prospect-factory/crm/prospecting-performance";
@@ -47,7 +48,11 @@ const broadSizes = [
   [50, Infinity, "50 et plus"],
 ] as const;
 const humanKinds = new Set(["reply", "positive", "referral", "opposition"]);
+const returnLabels: Readonly<Record<string, string>> = { reply: "Réponse humaine", positive: "Intérêt explicite", referral: "Redirection",
+  opposition: "Opposition", bounce: "Non-remise directe", delay: "Retard de remise", challenge: "Validation antispam",
+  auto: "Réponse automatique", auto_referral: "Redirection automatique" };
 const date = new Intl.DateTimeFormat("fr-FR", { dateStyle: "medium", timeZone: "Europe/Paris" });
+const dateTime = new Intl.DateTimeFormat("fr-FR", { dateStyle: "medium", timeStyle: "short", timeZone: "Europe/Paris" });
 const quantity = new Intl.NumberFormat("fr-FR");
 const percentage = new Intl.NumberFormat("fr-FR", { style: "percent", maximumFractionDigits: 1 });
 const horizonChoices = [["48", "48 h"], ["168", "J+7"], ["336", "J+14"]] as const;
@@ -86,6 +91,11 @@ function formatRate(value: number, denominator: number) {
 function formatDate(value: string | null | undefined) {
   const parsed = Date.parse(value ?? "");
   return Number.isFinite(parsed) ? date.format(parsed) : "—";
+}
+
+function formatDateTime(value: string | null | undefined) {
+  const parsed = Date.parse(value ?? "");
+  return Number.isFinite(parsed) ? dateTime.format(parsed) : "—";
 }
 
 function sourceLink(value: string | null | undefined) {
@@ -153,7 +163,7 @@ function projectTargets(targets: Target[], campaign: string, initial?: Send) {
 }
 
 function buildResults(data: ProspectingPerformance, campaign: string, hours: number) {
-  const cutoff = Date.parse(data.gmailAsOf ?? "");
+  const cutoff = data.gmailAsOf ? Date.parse(data.gmailAsOf) : -Infinity;
   const sends = data.sends.filter((send) => !campaign || send.campaign === campaign);
   const targets = data.targets.filter((target) => !campaign || target.campaign === campaign);
   const sendsByAccount = groupBy(sends, (send) => send.accountId);
@@ -171,7 +181,7 @@ function buildResults(data: ProspectingPerformance, campaign: string, hours: num
     let firstInitialTime = Infinity;
     for (const send of accountSends) {
       const time = Date.parse(send.at);
-      if (!Number.isFinite(time) || time > cutoff) continue;
+      if (!Number.isFinite(time)) continue;
       if (time < firstTime || (time === firstTime && (!first || send.id < first.id))) {
         first = send;
         firstTime = time;
@@ -197,13 +207,16 @@ function buildResults(data: ProspectingPerformance, campaign: string, hours: num
     let bounce = false;
     let firstReplyTime = Infinity;
     let firstReplyLink: string | null | undefined;
-    if (mature && first) {
+    let recentReturn: AccountResult["recentReturn"];
+    if (first) {
       for (const send of accountSends) {
         const sentAt = Date.parse(send.at);
-        if (send.campaign !== first.campaign || !(sentAt >= firstTime && sentAt <= horizon)) continue;
+        if (send.campaign !== first.campaign || sentAt < firstTime) continue;
         for (const event of returnsBySend.get(send.id) ?? []) {
           const occurredAt = Date.parse(event.at);
-          if (!(occurredAt >= sentAt && occurredAt <= horizon)) continue;
+          if (!(occurredAt >= sentAt)) continue;
+          if (occurredAt > cutoff && (!recentReturn || occurredAt > Date.parse(recentReturn.at))) recentReturn = event;
+          if (!mature || occurredAt > horizon) continue;
           if (humanKinds.has(event.kind)) {
             reply = true;
             if (occurredAt < firstReplyTime) {
@@ -218,7 +231,7 @@ function buildResults(data: ProspectingPerformance, campaign: string, hours: num
       }
     }
     resultRows.push({ account, signalEvidence, signal, box: target?.box ?? first?.box, origin: target?.origin,
-      approached: Boolean(first), mature, reply, positive, opposition, bounce, firstSendLink: first?.link, firstReplyLink });
+      approached: Boolean(first), mature, reply, positive, opposition, bounce, firstSendLink: first?.link, firstReplyLink, recentReturn });
   }
 
   const accounts = new Set(data.accounts.map((account) => account.id));
@@ -318,19 +331,35 @@ export function ProspectingPerformanceWorkspace({ refreshToken = 0, onOpenAccoun
 
   useEffect(() => {
     const controller = new AbortController();
-    void fetch(endpoint, { cache: "no-store", signal: controller.signal }).then(async (response) => {
-      if (!response.ok) {
-        if (response.status === 401 || response.status === 403) throw new Error("Votre session ne permet plus d’accéder à ce relevé.");
-        throw new Error("Le relevé de prospection est indisponible.");
+    let loading = false;
+    async function refresh() {
+      if (loading) return;
+      loading = true;
+      try {
+        const response = await fetch(endpoint, { cache: "no-store", signal: controller.signal });
+        if (!response.ok) {
+          if (response.status === 401 || response.status === 403) throw new Error("Votre session ne permet plus d’accéder à ce relevé.");
+          throw new Error("Le relevé de prospection est indisponible.");
+        }
+        const data = await response.json() as ProspectingPerformance;
+        if (!controller.signal.aborted) setResult({ request, data });
+      } catch (error) {
+        if (controller.signal.aborted) return;
+        const message = error instanceof Error && !(error instanceof TypeError) ? error.message : "Le relevé n’a pas pu être rechargé.";
+        setResult((previous) => ({ request, data: previous?.data, error: message }));
+      } finally {
+        loading = false;
       }
-      const data = await response.json() as ProspectingPerformance;
-      if (!controller.signal.aborted) setResult({ request, data });
-    }).catch((error: unknown) => {
-      if (controller.signal.aborted) return;
-      const message = error instanceof Error && !(error instanceof TypeError) ? error.message : "Le relevé n’a pas pu être rechargé.";
-      setResult((previous) => ({ request, data: previous?.data, error: message }));
-    });
-    return () => controller.abort();
+    }
+    const refreshVisible = () => { if (document.visibilityState === "visible") void refresh(); };
+    void refresh();
+    const timer = window.setInterval(refreshVisible, 30_000);
+    document.addEventListener("visibilitychange", refreshVisible);
+    return () => {
+      controller.abort();
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", refreshVisible);
+    };
   }, [request]);
 
   const data = result?.data;
@@ -342,6 +371,7 @@ export function ProspectingPerformanceWorkspace({ refreshToken = 0, onOpenAccoun
     (!territory || territoryLabel(row.account) === territory) && (!signal || row.signal === signal) &&
     matchesSectorProof(row.account, proof)), [report, territory, signal, proof]);
   const total = useMemo(() => summarize(visible), [visible]);
+  const recentReturns = visible.filter((row) => row.recentReturn).length;
   const groups = useMemo(() => Array.from(groupBy(visible, (row) => groupLabel(row, dimension)), ([name, rows]) => ({
     name, rows, scores: summarize(rows),
   })).sort((left, right) => right.scores.companies - left.scores.companies || sortAlphabetically(left.name, right.name)), [visible, dimension]);
@@ -377,7 +407,7 @@ export function ProspectingPerformanceWorkspace({ refreshToken = 0, onOpenAccoun
     <header className={styles.heading}>
       <div>
         <h2 id="prospecting-performance-title">Pilotage de la prospection</h2>
-        {data ? <p>CRM au {formatDate(data.crmAsOf)} · Gmail arrêté au {formatDate(data.gmailAsOf)}</p> : null}
+        {data ? <p>Fiches et envois confirmés actualisés le {formatDateTime(data.crmAsOf)} · Relevé des retours Gmail au {formatDateTime(data.gmailAsOf)} (heure de Paris)</p> : null}
       </div>
       <button type="button" className={styles.button} onClick={() => setAttempt((value) => value + 1)} disabled={loading}>
         <RefreshCw size={15} aria-hidden="true" /> Recharger le relevé
@@ -416,12 +446,13 @@ export function ProspectingPerformanceWorkspace({ refreshToken = 0, onOpenAccoun
       </fieldset>
 
       <div className={styles.metrics} aria-label="Résultats de prospection">
-        <Metric label="Entreprises" value={formatCount(total.companies)} note={`${formatCount(total.approached)} approchées${total.mature ? ` · ${formatCount(total.mature)} avec recul complet` : ""}`} />
+        <Metric label="Entreprises" value={formatCount(total.companies)} note={`${formatCount(total.approached)} approchées · ${formatCount(total.companies - total.approached)} sans envoi confirmé${total.mature ? ` · ${formatCount(total.mature)} avec recul complet` : ""}`} />
         <Metric label="Réponses humaines" value={formatRate(total.replies, total.mature)} note={`${formatCount(total.replies)} entreprises répondantes${total.mature ? ` / ${formatCount(total.mature)}` : ""}`} />
         <Metric label="Intérêts explicites" value={formatRate(total.positives, total.mature)} note={`${formatCount(total.positives)} intérêts · ${formatCount(total.oppositions)} oppositions`} />
         <Metric label="Non-remises directes" value={formatRate(total.bounces, total.mature)} note={`${formatCount(total.bounces)} premiers messages en échec${total.mature ? ` / ${formatCount(total.mature)}` : ""}`} />
       </div>
       {total.companies && !total.mature ? <p className={styles.notice} role="status">Aucun premier envoi confirmé avec le recul sélectionné.</p> : null}
+      {recentReturns > 0 ? <p className={styles.notice}>{formatCount(recentReturns)} {recentReturns === 1 ? "entreprise a un retour" : "entreprises ont un retour"} rapproché dans le CRM depuis le relevé Gmail. Les taux conservent le recul du relevé.</p> : null}
 
       <div className={styles.quality} aria-label="Qualité des données">
         <Metric label="Secteurs sourcés" value={formatRate(total.sector, total.companies)} note={[`${formatCount(total.sector)} sur ${formatCount(total.companies)}`, `${formatCount(total.sectorReview)} sans preuve suffisante`, total.resolvedConflicts ? `${formatCount(total.resolvedConflicts)} écarts arbitrés` : null, total.sectorConflicts ? `${formatCount(total.sectorConflicts)} écarts à vérifier` : null].filter(Boolean).join(" · ")} />
@@ -475,6 +506,7 @@ export function ProspectingPerformanceWorkspace({ refreshToken = 0, onOpenAccoun
               const employeeUrl = sourceLink(account.employeeUrl);
               const sentUrl = sourceLink(row.firstSendLink);
               const replyUrl = sourceLink(row.firstReplyLink);
+              const recentReturnUrl = sourceLink(row.recentReturn?.link);
               const dateKind = signalEvidence?.signalDateType;
               const signalDateType = dateKind === "event" ? "Événement" : dateKind === "publication de modification" ? "Publication de modification" : dateKind === "publication" ? "Publication" : "Date source";
               return <tr key={account.id}>
@@ -505,7 +537,10 @@ export function ProspectingPerformanceWorkspace({ refreshToken = 0, onOpenAccoun
                 <td>{row.approached ? row.mature ? "Recul complet" : "Recul en cours" : "Aucun départ confirmé"}
                   {row.mature && (row.reply || row.bounce) ? <small>{row.opposition ? "Opposition" : row.positive ? "Intérêt explicite" : row.reply ? "Réponse humaine" : "Non-remise directe"}</small> : null}
                   {sentUrl ? <small><a href={sentUrl} target="_blank" rel="noopener noreferrer">Voir le premier envoi</a></small> : null}
-                  {replyUrl ? <small><a href={replyUrl} target="_blank" rel="noopener noreferrer">Voir la première réponse humaine</a></small> : null}</td>
+                  {replyUrl ? <small><a href={replyUrl} target="_blank" rel="noopener noreferrer">Voir la première réponse humaine</a></small> : null}
+                  {row.recentReturn ? <small>{recentReturnUrl
+                    ? <a href={recentReturnUrl} target="_blank" rel="noopener noreferrer">{returnLabels[row.recentReturn.kind] ?? "Retour rapproché"}</a>
+                    : returnLabels[row.recentReturn.kind] ?? "Retour rapproché"} · {formatDateTime(row.recentReturn.at)}</small> : null}</td>
               </tr>;
             })}</tbody></table>
         </div>
@@ -520,7 +555,7 @@ export function ProspectingPerformanceWorkspace({ refreshToken = 0, onOpenAccoun
         <summary>Périmètre et méthode</summary>
         <p>Le recul démarre au premier envoi confirmé de la campagne sélectionnée, y compris pour un lot de relances. Toutes campagnes confondues, chaque entreprise compte une fois. Le calcul prend son premier message initial confirmé, ou son premier départ confirmé si aucun message initial n’est disponible. Les réponses dans la même campagne et la non-remise du message de départ se mesurent sur les entreprises ayant le recul complet.</p>
         <p>Le relevé contient {formatCount(report.sendCount)} envois confirmés dans la campagne sélectionnée{report.unattributed ? `, dont ${formatCount(report.unattributed)} à rapprocher d’une entreprise CRM` : ""}.</p>
-        {data.latestLinkedActivityAt ? <p>Dernière activité CRM rapprochée le {formatDate(data.latestLinkedActivityAt)}.</p> : null}
+        {data.latestLinkedActivityAt ? <p>Dernière activité CRM rapprochée le {formatDateTime(data.latestLinkedActivityAt)}.</p> : null}
       </details>
     </> : null}
   </section>;

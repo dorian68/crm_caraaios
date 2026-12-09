@@ -2,13 +2,19 @@ import { z } from "zod";
 
 export const sourcingTerritories = ["971", "972", "973", "all"] as const;
 export const sourcingClassifications = ["target", "surplus", "outside", "uncertain", "existing"] as const;
-export const sourcingPublicFeeds = ["agence_bio", "hve", "decp", "alim_confiance", "ademe_syderep"] as const;
+export const sourcingPublicFeeds = [
+  "agence_bio", "hve", "decp", "alim_confiance", "ademe_syderep", "rge", "icpe", "transport_routier", "formation_pro",
+] as const;
 export const sourcingPublicFeedLabels = {
   agence_bio: "Agence Bio",
   hve: "Haute valeur environnementale",
   decp: "Marchés publics (DECP)",
   alim_confiance: "Alim’confiance",
   ademe_syderep: "ADEME (SYDEREP, emballages et papiers)",
+  rge: "Entreprises qualifiées RGE",
+  icpe: "Sites industriels (Géorisques ICPE)",
+  transport_routier: "Registre des transporteurs",
+  formation_pro: "Organismes de formation",
 };
 export const sourcingRequestSchema = z.object({
   name: z.string().trim().min(1).max(140),

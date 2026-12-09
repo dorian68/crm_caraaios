@@ -13,11 +13,15 @@ process.stdin.on("end", async () => {
     const info = await parser.getInfo();
     const pageCount = Number(info.total || 0);
     if (!pageCount) throw new Error("Le nombre de pages du PDF est inconnu.");
-    const result = await parser.getText({ first: Math.min(30, request.maxPages || 30), pageJoiner: "\n" });
+    const pageNumber = request.pageNumber;
+    if (pageNumber !== undefined && (!Number.isInteger(pageNumber) || pageNumber < 1 || pageNumber > pageCount))
+      throw new Error("Page introuvable dans le PDF.");
+    const pagesToRead = pageNumber === undefined ? { first: Math.min(30, request.maxPages || 30) } : { partial: [pageNumber] };
+    const result = await parser.getText({ ...pagesToRead, pageJoiner: "\n" });
     const text = String(result.text || "").slice(0, Math.min(180_000, request.maxTextChars || 180_000));
     const pages = (result.pages || []).slice(0, 30).map(page => ({ pageNumber: page.num, text: String(page.text || "").slice(0, 18_000) }));
     const warnings = [];
-    if (pageCount > 30) warnings.push("Seules les 30 premières pages du PDF ont été examinées.");
+    if (pageNumber === undefined && pageCount > 30) warnings.push("Seules les 30 premières pages du PDF ont été examinées.");
     if (text.trim().length < 20) warnings.push("Ce PDF contient peu de texte exploitable ; les pages numérisées nécessitent une reconnaissance OCR.");
     process.stdout.write(JSON.stringify({ ok: true, text, pageCount, pages, warnings }));
   } catch {

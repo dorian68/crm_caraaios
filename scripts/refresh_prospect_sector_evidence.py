@@ -6,6 +6,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextlib import closing
 import csv
 from datetime import date, datetime, timezone
+from functools import partial
 import gzip
 import io
 import json
@@ -13,10 +14,18 @@ import os
 from pathlib import Path
 import re
 import sqlite3
+import sys
 import tempfile
 import time
 import urllib.parse
 import urllib.request
+
+if __package__:
+    from .prospect_sector_btp_industry import icpe_feed, rge_feed
+    from .prospect_sector_transport_services import formation_feed, transport_feed
+else:
+    from prospect_sector_btp_industry import icpe_feed, rge_feed
+    from prospect_sector_transport_services import formation_feed, transport_feed
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -30,12 +39,14 @@ DECP_API = "https://data.economie.gouv.fr/api/explore/v2.1/catalog/datasets/decp
 ALIM_API = "https://dgal.opendatasoft.com/api/explore/v2.1/catalog/datasets/export_alimconfiance"
 OPEN_DATA_HOSTS = {
     "www.data.gouv.fr", "static.data.gouv.fr", "data.ademe.fr", "data.economie.gouv.fr",
-    "dgal.opendatasoft.com",
+    "dgal.opendatasoft.com", "www.georisques.gouv.fr",
+    "www2.transports.developpement-durable.gouv.fr", "www.monactiviteformation.emploi.gouv.fr",
 }
 MAX_BODY = 100_000_000
 SOURCE_TYPES = {
     "agence_bio": "discovery", "hve": "discovery", "ademe_syderep": "context",
-    "decp": "trigger", "alim_confiance": "context",
+    "decp": "trigger", "alim_confiance": "context", "rge": "discovery", "icpe": "context",
+    "transport_routier": "discovery", "formation_pro": "discovery",
 }
 MARKET_SCOPE = {
     "03": "produits agricoles",
@@ -276,21 +287,29 @@ def alim_feed(territories, active, revision):
     return output, meta
 
 
-FEEDS = {"agence_bio": bio_feed, "hve": hve_feed, "decp": decp_feed,
-         "alim_confiance": alim_feed, "ademe_syderep": ademe_feed}
+FEEDS = {
+    "agence_bio": bio_feed, "hve": hve_feed, "decp": decp_feed,
+    "alim_confiance": alim_feed, "ademe_syderep": ademe_feed,
+    "rge": partial(rge_feed, helpers=sys.modules[__name__]),
+    "icpe": partial(icpe_feed, helpers=sys.modules[__name__]),
+    "transport_routier": partial(transport_feed, helpers=sys.modules[__name__]),
+    "formation_pro": partial(formation_feed, helpers=sys.modules[__name__]),
+}
 
 
 def registry_territories(path, territories):
     identifiers = {region: set() for region in territories}
     with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
-        sql = f"""SELECT DISTINCT c.siren, substr(e.commune_code, 1, 3) AS region
+        sql = f"""SELECT DISTINCT c.siren, e.siret, substr(e.commune_code, 1, 3) AS region
             FROM companies c JOIN establishments e ON c.siren = e.siren
             WHERE c.administrative_status = 'A' AND c.diffusion_status = 'O'
             AND e.administrative_status = 'A' AND e.diffusion_status = 'O'
             AND substr(e.commune_code, 1, 3) IN ({','.join('?' for _ in territories)})"""
-        for siren, territory in db.execute(sql, tuple(territories)):
+        for siren, siret, territory in db.execute(sql, tuple(territories)):
             if digits(siren, (9,)):
                 identifiers[territory].add(siren)
+                if digits(siret) and siret.startswith(siren):
+                    identifiers[territory].add(siret)
     return identifiers
 
 

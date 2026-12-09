@@ -46,7 +46,7 @@ function needsRendering(html: string, text: string) {
   return scripts > 0 && (text.length < 700 || /enable javascript|activer javascript|javascript (?:is required|doit)|id=["'](?:root|app|__next)["'][^>]*>\s*<\//i.test(html));
 }
 
-export async function extractPdfDocument(bytes: Uint8Array): Promise<{ text: string; pageCount: number; pages: Array<{ pageNumber: number; text: string }>; warnings: string[] }> {
+export async function extractPdfDocument(bytes: Uint8Array, pageNumber?: number): Promise<{ text: string; pageCount: number; pages: Array<{ pageNumber: number; text: string }>; warnings: string[] }> {
   if (bytes.length > 8_000_000 || Buffer.from(bytes.slice(0, 5)).toString("ascii") !== "%PDF-") throw new WebEnrichmentError("Le document n’est pas un PDF texte valide ou dépasse 8 Mo.");
   const worker = resolve(rootPath(), "scripts/prospect-web-pdf-worker.mjs");
   return new Promise((ok, reject) => {
@@ -68,7 +68,7 @@ export async function extractPdfDocument(bytes: Uint8Array): Promise<{ text: str
       } catch { fail("Le lecteur PDF n’a pas retourné un résultat exploitable."); }
     });
     child.stdin.on("error", () => { /* Worker startup/exit is handled above. */ });
-    child.stdin.end(JSON.stringify({ bytesBase64: Buffer.from(bytes).toString("base64"), maxPages: 30, maxTextChars: 180_000 }));
+    child.stdin.end(JSON.stringify({ bytesBase64: Buffer.from(bytes).toString("base64"), pageNumber, maxPages: 30, maxTextChars: 180_000 }));
   });
 }
 

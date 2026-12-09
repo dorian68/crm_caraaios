@@ -96,10 +96,11 @@ class RefreshSectorEvidence(unittest.TestCase):
             with closing(sqlite3.connect(registry)) as db:
                 db.executescript(f"""
                   CREATE TABLE companies(siren, administrative_status, diffusion_status);
-                  CREATE TABLE establishments(siren, commune_code, administrative_status, diffusion_status);
+                  CREATE TABLE establishments(siren, siret, commune_code, administrative_status, diffusion_status);
                   INSERT INTO companies VALUES('{SIREN}', 'A', 'O');
-                  INSERT INTO establishments VALUES('{SIREN}', '97105', 'A', 'O');
+                  INSERT INTO establishments VALUES('{SIREN}', '{SIRET}', '97105', 'A', 'O');
                 """)
+            self.assertEqual(collector.registry_territories(registry, ["971"]), {"971": {SIREN, SIRET}})
             with patch.dict(collector.FEEDS, {"hve": unittest.mock.Mock(side_effect=OSError("test panne"))}):
                 result = collector.refresh(path, registry, ["971"], ["hve"])
             self.assertEqual(result["errors"], {"hve": "test panne"})

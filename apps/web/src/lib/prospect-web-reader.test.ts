@@ -20,7 +20,7 @@ function pdfFixture(text: string) {
 describe("bounded public document reader", () => {
   it("extracts a real PDF in an isolated process, preserving page numbers", async () => {
     const bytes = pdfFixture("SIMULATION Company contact sales@simulation.example");
-    const parsed = await extractPdfDocument(bytes);
+    const parsed = await extractPdfDocument(bytes, 1);
     expect(parsed.text).toContain("sales@simulation.example");
     expect(parsed.pageCount).toBe(1);
     expect(parsed.pages[0]).toMatchObject({ pageNumber: 1 });

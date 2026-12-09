@@ -46,6 +46,10 @@ async function publicPage(
     url.password
   )
     throw new Error("URL publique HTTPS requise.");
+  const officialTransportPdf =
+    url.hostname === "www2.transports.developpement-durable.gouv.fr" &&
+    /^\/registres\/(?:marchandises|commissionnaires|voyageurs)\/(?:96|97|98)\.pdf$/.test(url.pathname);
+  const pageNumber = Number(url.hash.match(/^#page=([1-9]\d{0,3})$/)?.[1]) || undefined;
   let dnsTimer: ReturnType<typeof setTimeout> | undefined;
   const addresses = await Promise.race([
     lookup(url.hostname, { all: true }),
@@ -62,17 +66,18 @@ async function publicPage(
   const response = await new Promise<{
     status: number;
     location?: string;
-    body: string;
+    body: Buffer;
   }>((resolve, reject) => {
     const req = request(
       url,
       {
         headers: {
           "User-Agent": "CaraaiosResearch/1.0",
-          Accept: "text/html,text/plain",
+          Accept: officialTransportPdf ? "application/pdf" : "text/html,text/plain,application/json",
           "Accept-Encoding": "identity",
         },
-        lookup: (_host, _options, cb) => cb(null, pin.address, pin.family),
+        family: pin.family,
+        lookup: (_host, settings, callback) => settings.all ? callback(null, [pin]) : callback(null, pin.address, pin.family),
       },
       (res) => {
         const chunks: Buffer[] = [];
@@ -98,7 +103,7 @@ async function publicPage(
           resolve({
             status: res.statusCode ?? 0,
             location: res.headers.location,
-            body: Buffer.concat(chunks).toString("utf8"),
+            body: Buffer.concat(chunks),
           }),
         );
       },
@@ -118,9 +123,14 @@ async function publicPage(
     if (redirects >= 4) throw new Error("Trop de redirections.");
     return publicPage(new URL(response.location, url).href, redirects + 1);
   }
+  if (response.status === 200 && officialTransportPdf) {
+    const { extractPdfDocument } = await import("./prospect-web-reader");
+    const pdf = await extractPdfDocument(response.body, pageNumber);
+    return { status: response.status, text: pdf.text };
+  }
   return {
     status: response.status,
-    text: convert(response.body, {
+    text: convert(response.body.toString("utf8"), {
       wordwrap: false,
       selectors: [
         { selector: "script", format: "skip" },

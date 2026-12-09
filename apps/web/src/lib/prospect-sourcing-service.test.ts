@@ -110,6 +110,25 @@ describe("sourcing Sirene inclusif", () => {
     expect(() => assertSourcingQualificationInput(run.id,"190000005")).toThrow("ne répond pas");
   });
 
+  it.each([
+    ["rge", "43.21A", "43"],
+    ["icpe", "23.61Z", "23"],
+    ["transport_routier", "49.41A", "49"],
+    ["formation_pro", "85.59A", "85"],
+  ] as const)("prioritizes %s outside the agricultural cohort", (source, naf, prefix) => {
+    const registry = seedRegistry();
+    const siren = "190000002";
+    const siret = siren + "00001";
+    company(registry, siren, "03", naf);
+    local(registry, siren, "00001", {naf});
+    registry.close();
+    const evidence = {...bioEvidence, source, siret};
+    writeBioFeed({[siren]: [evidence]});
+    const run = createSourcingRun({...request, request: {...request.request, activityCodes:[prefix], priorityFeeds:[source]}});
+    const [entry] = getSourcingPage(run.id, {limit:10}).entries;
+    expect(entry).toMatchObject({siren, classification:"target", feedEvidence:[evidence]});
+  });
+
   it("continues on Sirene after the immutable seed phase without double-counting a seeded company", () => {
     const registry = seedRegistry();
     company(registry,"190000002","03");

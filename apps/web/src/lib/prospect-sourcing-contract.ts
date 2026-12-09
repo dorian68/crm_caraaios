@@ -8,7 +8,7 @@ export const sourcingPublicFeedLabels = {
   hve: "Haute valeur environnementale",
   decp: "Marchés publics (DECP)",
   alim_confiance: "Alim’confiance",
-  ademe_syderep: "ADEME (SYDEREP)",
+  ademe_syderep: "ADEME (SYDEREP, emballages et papiers)",
 };
 export const sourcingRequestSchema = z.object({
   name: z.string().trim().min(1).max(140),

@@ -197,19 +197,19 @@ export function ProspectSourcingPanel({
     <summary><span><Search size={16} aria-hidden="true" /> Rechercher des entreprises</span><ChevronDown size={16} aria-hidden="true" /></summary>
     <p className={styles.muted}>Collecte sur le registre local Sirene. Le quota porte sur les entreprises nouvelles dans le CRM. Chaque entreprise relevée est conservée avec la raison de son classement.</p>
     <form className={styles.criteria} onSubmit={submit}>
-      <label className={styles.wide}>Nom de la collecte <input name="name" required maxLength={140} placeholder="Ex. Agroalimentaire en Guadeloupe" /></label>
+      <label className={styles.wide}>Nom de la collecte <input name="name" required maxLength={140} placeholder="Ex. PME du bâtiment et de la logistique" /></label>
       <label>Territoire <select name="territory" defaultValue="971">
         {Object.entries(sourcingTerritories).map(([key, label]) => <option value={key} key={key}>{label}</option>)}
       </select></label>
       <label>Objectif d’entreprises <input type="number" name="targetCount" required min={1} max={10_000} defaultValue={50} /></label>
-      <label className={styles.wide}>Codes d’activité NAF <input name="activityCodes" placeholder="Ex. 01, 10, 11" aria-describedby="sourcing-naf-example" /></label>
+      <label className={styles.wide}>Codes d’activité NAF <input name="activityCodes" placeholder="Ex. 43, 49, 62" aria-describedby="sourcing-naf-example" /></label>
       <p className={styles.wide} id="sourcing-naf-example">Saisissez des codes ou préfixes séparés par des virgules. Une liste vide inclut tous les secteurs.</p>
       <label>Effectif minimum <input type="number" name="employeeMin" min={0} /></label>
       <label>Effectif maximum <input type="number" name="employeeMax" min={0} /></label>
       <p className={styles.wide}>L’effectif correspond à l’entreprise entière. Une tranche qui chevauche une borne reste à vérifier.</p>
       <fieldset className={`${styles.wide} ${styles.priority}`} aria-describedby="sourcing-priority-hint">
         <legend>Sources à examiner en premier</legend>
-        <p id="sourcing-priority-hint">Ces sources peuvent révéler de nouvelles entreprises. Les critères restent vérifiés dans Sirene.</p>
+        <p id="sourcing-priority-hint">Choisissez les sources pertinentes pour la cible. Sirene vérifie les critères et complète la collecte dans tous les secteurs.</p>
         <div>
           {sourcingPublicFeeds.map((source) => <label key={source}>
             <input name="priorityFeeds" value={source} type="checkbox" disabled={working} />

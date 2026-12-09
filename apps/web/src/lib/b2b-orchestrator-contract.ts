@@ -167,6 +167,7 @@ export const researchSchema = z
             id: ref,
             title: text(500),
             fact: text(4000),
+            kind: z.enum(["job_posting","article","press_release","company_announcement","funding","leadership_change","product_launch","website","other"]).nullable().optional(),
             interpretation: text(4000),
             sourceIds: sourceRefs.min(1),
             eventDate: z.string().nullable(),

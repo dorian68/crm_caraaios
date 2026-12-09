@@ -2,6 +2,7 @@ import "server-only";
 import { createHash, randomUUID } from "node:crypto";
 import { getProspect, getProspectByFrenchIdentity, getProspectCrmDatabase } from "./prospect-factory-crm-db";
 import { assertSourcingQualificationInput } from "./prospect-sourcing-service";
+import { sourcingIdentityIndex } from "./prospect-sourcing-identity";
 import {
   createPipelineJobSchema,
   type CreatePipelineJob,
@@ -108,11 +109,15 @@ export function createPipelineJob(raw: CreatePipelineJob): PipelineJob {
   const id = randomUUID(),
     now = new Date().toISOString(),
     seen = new Set<string>();
-  const all = allPipelineAccounts();
+  const all = input.companies.some((company) => !company.companyId && !company.registrySiren) ? allPipelineAccounts() : [];
+  db.exec("BEGIN IMMEDIATE");
+  try {
+  const matchSourcingCrm = input.companies.some((company) => company.sourcingRunId) ? sourcingIdentityIndex(db) : null;
   const rows = input.companies
     .map((c) => {
       const source = c.sourcingRunId && c.registrySiren
         ? assertSourcingQualificationInput(c.sourcingRunId,c.registrySiren) : null;
+      if (source && matchSourcingCrm?.(source)) return null;
       let p = c.companyId ? getProspect(c.companyId) : null;
       if (c.companyId && !p)
         throw new PipelineError(
@@ -143,13 +148,11 @@ export function createPipelineJob(raw: CreatePipelineJob): PipelineJob {
       };
     })
     .filter((x) => x !== null);
-  db.exec("BEGIN IMMEDIATE");
-  try {
     db.prepare("INSERT INTO b2b_pipeline_jobs VALUES(?,?,?,?,?,?,?)").run(
       id,
       input.idempotencyKey,
       hash,
-      "active",
+      rows.length ? "active" : "completed",
       JSON.stringify(input.config),
       now,
       now,

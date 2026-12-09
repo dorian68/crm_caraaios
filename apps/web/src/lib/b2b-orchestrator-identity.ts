@@ -109,6 +109,7 @@ export function resolvedCompanyMatches(
   );
   const host = companySiteKey(research.identity.website);
   const byName = accounts.filter((p) =>
+    (!input.sourcingRunId || !p.market.siren || p.market.siren === input.registrySiren) &&
     [p.snapshot.companyName, p.snapshot.commercialName].some(
       (n) => n && names.has(companyNameKey(n)),
     ),

@@ -5,7 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GET as readPreparation, POST as prepare } from "@/app/api/prospect-factory/crm/sourcing/[id]/prepare/route";
-import { closeProspectCrmDatabase, getProspectCrmDatabase } from "./prospect-factory-crm-db";
+import { addProspect, closeProspectCrmDatabase, getProspectCrmDatabase } from "./prospect-factory-crm-db";
 import { createPipelineJob, getPipelineJob } from "./b2b-orchestrator-db";
 import { startPipelineWorker } from "./b2b-orchestrator-worker";
 import { createSourcingRunSchema } from "./prospect-sourcing-contract";
@@ -41,6 +41,17 @@ function company(db: DatabaseSync, siren: string, band: string, legalNaf = "01.1
 function local(db: DatabaseSync, siren: string, nic = "00001", options?: { code?: string; naf?: string; head?: number }) {
   db.prepare("INSERT INTO establishments VALUES(NULL,?,?,?,?,?,?,'A','O')")
     .run(siren, siren + nic, "Territoire source", options?.code ?? "97102", options?.naf ?? "01.13Z", options?.head ?? 0);
+}
+
+function existing(name: string, options: { siren?: string; city?: string; territory?: string } = {}) {
+  const warehouseId = options.siren ? `map:FR:SIREN:${options.siren}` : `manual:${crypto.randomUUID()}`;
+  return addProspect({
+    warehouseId,
+    snapshot: { dedupeKey: options.siren ? `FR:SIREN:${options.siren}` : warehouseId,
+      companyName: name, commercialName: null, country: "France", territory: options.territory ?? "Guadeloupe",
+      region: null, city: options.city ?? "Territoire source", vertical: null, recordOrigin: "manual",
+      sourceUrls: "", leadScore: 0, certification: "bronze" },
+  });
 }
 
 const request = createSourcingRunSchema.parse({
@@ -86,7 +97,7 @@ describe("sourcing Sirene inclusif", () => {
     const run = createSourcingRun(request);
     expect(run.state).toBe("target_reached");
     expect(run.source.referenceDate).toBe("2026-07-01");
-    expect(run.counts).toEqual({ target: 1, surplus: 1, outside: 2, uncertain: 2, total: 6 });
+    expect(run.counts).toEqual({ target: 1, surplus: 1, outside: 2, uncertain: 2, existing: 0, total: 6 });
     expect(createSourcingRun(request)).toEqual(run);
     expect(advanceSourcingRun(run.id)).toEqual(run);
     expect(() => createSourcingRun({ ...request, request: { ...request.request, targetCount: 2 } }))
@@ -110,6 +121,77 @@ describe("sourcing Sirene inclusif", () => {
     expect(assertSourcingQualificationInput(run.id, "100000002").territory).toBe("971");
     expect(() => assertSourcingQualificationInput(run.id, "100000003")).toThrow("ne répond pas");
     expect(getProspectCrmDatabase().prepare("SELECT COUNT(*) AS n FROM prospect_factory_prospects").get()).toHaveProperty("n", 0);
+  });
+
+  it("counts only new accounts, archives CRM matches and leaves homonyms or generic names alone", () => {
+    const registry = seedRegistry();
+    for (let index = 1; index <= 7; index++) {
+      const siren = String(110_000_000 + index);
+      company(registry, siren, "03");
+      local(registry, siren);
+    }
+    registry.exec("UPDATE companies SET legal_name='ENTREPRENEUR INDIVIDUEL' WHERE siren='110000006'");
+    registry.close();
+    const exact = existing("Ancienne dénomination", { siren: "110000001" });
+    const localName = existing("Entreprise 110000002");
+    existing("Entreprise 110000003", { siren: "999000003" });
+    existing("Entreprise 110000004", { city: "Autre commune" });
+    existing("Entreprise 110000005");
+    existing("Entreprise 110000005");
+    existing("ENTREPRENEUR INDIVIDUEL");
+    existing("Entreprise 110000007", { city: "" });
+
+    const run = createSourcingRun({ ...request, request: { ...request.request, targetCount: 3 } });
+    expect(run).toMatchObject({ noveltyPolicy: "new_crm_only", state: "target_reached",
+      counts: { target: 3, surplus: 0, outside: 0, uncertain: 2, existing: 2, total: 7 } });
+    expect(getSourcingPage(run.id, { limit: 6, classification: "target" }).entries.map(({ siren }) => siren)).toEqual([
+      "110000003", "110000004", "110000006",
+    ]);
+    expect(getSourcingPage(run.id, { limit: 6, classification: "existing" }).entries).toMatchObject([
+      { classification: "existing", crmCompanyId: exact.id, reasonCodes: ["crm_existing_identity"] },
+      { classification: "existing", crmCompanyId: localName.id, reasonCodes: ["crm_existing_name_commune"] },
+    ]);
+    expect(getSourcingPage(run.id, { limit: 6, classification: "outside" }).entries).toEqual([]);
+    expect(getSourcingPage(run.id, { limit: 6, classification: "uncertain" }).entries).toMatchObject([
+      { crmMatch: { kind: "ambiguous", companyId: null }, reasonCodes: ["crm_ambiguous_identity"] },
+      { crmMatch: { kind: "ambiguous", companyId: null }, reasonCodes: ["crm_ambiguous_identity"] },
+    ]);
+    expect(() => assertSourcingQualificationInput(run.id, "110000001")).toThrow("ne répond pas");
+  });
+
+  it("rechecks CRM membership when preparing a prior list without rewriting the collectible history", () => {
+    const registry = seedRegistry();
+    company(registry, "120000001", "03");
+    local(registry, "120000001");
+    company(registry, "120000002", "03");
+    local(registry, "120000002");
+    registry.close();
+    const original = createSourcingRun({ ...request, request: { ...request.request, targetCount: 2 } });
+    existing("Compte créé après la collecte", { siren: "120000001" });
+    const preparation = prepareSourcingRun(original.id, sourcingPreparationSchema.parse({ idempotencyKey: "after-sourcing" }));
+    expect(preparation.counts).toMatchObject({ eligible: 2, alreadyInCrm: 1, enqueued: 1 });
+    expect(getSourcingRun(original.id)).toEqual(original);
+  });
+
+  it("rechecks placed accounts at enqueue while replaying the same job receipt", () => {
+    const registry = seedRegistry();
+    company(registry, "130000001", "03");
+    local(registry, "130000001");
+    company(registry, "130000002", "03");
+    local(registry, "130000002");
+    registry.close();
+    const run = createSourcingRun({ ...request, request: { ...request.request, targetCount: 2 } });
+    const companies = getSourcingPage(run.id, { classification: "target", limit: 3 }).entries.map(({companyInput}) => companyInput);
+    existing("Entreprise 130000001", { city: "" });
+    const payload = { idempotencyKey: "late-existing-account", companies, config: {
+      campaign: "auto" as const, discoverEmployees: false, maxProfiles: 25, maxApifyUsd: 0, perCompanyApifyUsd: .15, mode: "auto" as const,
+    } };
+    const job = createPipelineJob(payload);
+    expect(job.items.map(({ input }) => input.registrySiren)).toEqual(["130000002"]);
+    existing("Entreprise 130000002");
+    expect(createPipelineJob(payload).id).toBe(job.id);
+    const skipped = createPipelineJob({ ...payload, idempotencyKey: "all-now-existing" });
+    expect(skipped).toMatchObject({ state: "completed", items: [] });
   });
 
   it("resumes a page without duplicates and distinguishes source exhaustion from target attained", () => {

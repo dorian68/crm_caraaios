@@ -4,6 +4,8 @@ import { randomUUID } from "node:crypto";
 import { createPipelineJob, pipelineDb } from "./b2b-orchestrator-db";
 import { createPipelineJobSchema, type CompanyInput, type PipelineConfig } from "./b2b-orchestrator-contract";
 import { sourcingDb, sourcingWrite } from "./prospect-sourcing-db";
+import type { SourcingEntry } from "./prospect-sourcing-contract";
+import { sourcingIdentityIndex } from "./prospect-sourcing-identity";
 import { getSourcingRun, SourcingError } from "./prospect-sourcing-service";
 import {
   sourcingPreparationSchema,
@@ -22,6 +24,7 @@ type PreparationRow = {
   request_json: string;
   eligible_count: number;
   already_assigned_count: number;
+  already_in_crm_count: number;
   deferred_count: number;
 };
 type BatchRow = {
@@ -32,7 +35,7 @@ type BatchRow = {
   apify_cents: number;
   job_id: string | null;
 };
-type ScopedCompany = { siren: string; companyName: string };
+type ScopedCompany = Pick<SourcingEntry, "siren" | "companyName" | "companyAlias" | "establishmentAlias" | "territory" | "city">;
 const initialized = new WeakSet<object>();
 
 function preparationDb() {
@@ -62,17 +65,21 @@ function preparationDb() {
         PRIMARY KEY (preparation_id,position)
       );
     `);
+    const columns = db.prepare("PRAGMA table_info(prospect_sourcing_preparations)").all();
+    if (!columns.some(({ name }) => name === "already_in_crm_count"))
+      db.exec("ALTER TABLE prospect_sourcing_preparations ADD COLUMN already_in_crm_count INTEGER NOT NULL DEFAULT 0");
     initialized.add(db);
   }
   return db;
 }
 
 function selectedCompanies(runId: string, includeSurplus: boolean) {
-  return preparationDb().prepare(`SELECT siren, json_extract(evidence_json,'$.companyName') AS companyName
+  const rows = preparationDb().prepare(`SELECT evidence_json
     FROM prospect_sourcing_entries
     WHERE run_id=? AND (classification='target' OR (classification='surplus' AND ?=1))
     ORDER BY CASE classification WHEN 'target' THEN 0 ELSE 1 END,siren`)
-    .all(runId, includeSurplus ? 1 : 0) as ScopedCompany[];
+    .all(runId, includeSurplus ? 1 : 0) as { evidence_json: string }[];
+  return rows.map(({ evidence_json }) => JSON.parse(evidence_json) as ScopedCompany);
 }
 
 function assignedSirens(runId: string) {
@@ -84,8 +91,10 @@ function assignedSirens(runId: string) {
     CROSS JOIN json_each(b.companies_json) company
     WHERE p.run_id=?
     UNION
-    SELECT json_extract(input_json,'$.registrySiren') AS siren
-    FROM b2b_pipeline_items WHERE json_extract(input_json,'$.sourcingRunId')=?
+    SELECT json_extract(i.input_json,'$.registrySiren') AS siren
+    FROM b2b_pipeline_items i JOIN b2b_pipeline_jobs j ON j.id=i.job_id
+    WHERE json_extract(i.input_json,'$.sourcingRunId')=?
+      OR (j.state IN ('active','paused') AND i.state IN ('queued','running'))
   `).all(runId, runId) as Array<{ siren: string }>;
   return new Set(rows.map(({ siren }) => siren));
 }
@@ -108,7 +117,9 @@ function persistPlan(runId: string, request: SourcingPreparationRequest) {
     }
     const eligible = selectedCompanies(runId, request.includeSurplus);
     const assigned = assignedSirens(runId);
-    const remaining = eligible.filter(({ siren }) => !assigned.has(siren));
+    const unassigned = eligible.filter(({ siren }) => !assigned.has(siren));
+    const match = sourcingIdentityIndex(db);
+    const remaining = unassigned.filter((company) => !match(company));
     const selected = remaining.slice(0, request.maxCompanies ?? remaining.length);
     const row: PreparationRow = {
       id: randomUUID(),
@@ -116,13 +127,14 @@ function persistPlan(runId: string, request: SourcingPreparationRequest) {
       created_at: new Date().toISOString(),
       request_json: requestJson,
       eligible_count: eligible.length,
-      already_assigned_count: eligible.length - remaining.length,
+      already_assigned_count: eligible.length - unassigned.length,
+      already_in_crm_count: unassigned.length - remaining.length,
       deferred_count: remaining.length - selected.length,
     };
     db.prepare(`INSERT INTO prospect_sourcing_preparations
-      (id,run_id,idempotency_key,request_json,eligible_count,already_assigned_count,deferred_count,created_at)
-      VALUES(?,?,?,?,?,?,?,?)`).run(row.id, runId, request.idempotencyKey, row.request_json,
-      row.eligible_count, row.already_assigned_count, row.deferred_count, row.created_at);
+      (id,run_id,idempotency_key,request_json,eligible_count,already_assigned_count,already_in_crm_count,deferred_count,created_at)
+      VALUES(?,?,?,?,?,?,?,?,?)`).run(row.id, runId, request.idempotencyKey, row.request_json,
+      row.eligible_count, row.already_assigned_count, row.already_in_crm_count, row.deferred_count, row.created_at);
 
     const discoveryCount = request.apify
       ? Math.min(selected.length, Math.floor(request.apify.maxBudgetCents / request.apify.perCompanyCents))
@@ -181,6 +193,7 @@ function readPreparation(row: PreparationRow): SourcingPreparation {
     createdAt: row.created_at,
     counts: {
       eligible: row.eligible_count, alreadyAssigned: row.already_assigned_count, deferred: row.deferred_count,
+      ...(row.already_in_crm_count ? { alreadyInCrm: row.already_in_crm_count } : {}),
       planned, enqueued, deduplicated: completed - enqueued,
     },
     budget: {

@@ -47,9 +47,10 @@ export function SourcingRunCounts({ run }: { run: SourcingRun }) {
   const value = (count: number) => sourcingNumber.format(count);
   const extra = run.counts.total - run.counts.target;
   return <dl className={styles.counters}>
-    <div><dt>Dans la cible</dt><dd>{value(run.counts.target)} / {value(run.request.targetCount)}</dd></div>
+    <div><dt>{run.noveltyPolicy ? "Nouvelles cibles" : "Dans la cible"}</dt><dd>{value(run.counts.target)} / {value(run.request.targetCount)}</dd></div>
     <div><dt>Collectées en plus</dt><dd>{value(extra)}</dd></div>
     <div><dt>Dont à vérifier</dt><dd>{value(run.counts.uncertain)}</dd></div>
+    {run.counts.existing !== undefined ? <div><dt>Dont déjà dans le CRM</dt><dd>{value(run.counts.existing)}</dd></div> : null}
     <div><dt>Total conservé</dt><dd>{value(run.counts.total)}</dd></div>
   </dl>;
 }

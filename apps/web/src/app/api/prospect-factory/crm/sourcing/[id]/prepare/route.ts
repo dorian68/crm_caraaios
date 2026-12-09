@@ -39,7 +39,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
   }
   try {
     const preparation = prepareSourcingRun(id.data, parsed.data);
-    if (preparation.counts.enqueued && hasPendingPipelineWork()) startPipelineWorker();
+    if (preparation.counts.enqueued && hasPendingPipelineWork()) startPipelineWorker(request.nextUrl.origin);
     return NextResponse.json({ preparation }, {
       status: preparation.state === "pending" ? 202 : 200,
       headers,

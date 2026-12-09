@@ -62,6 +62,8 @@ import {
 } from "./b2b-orchestrator-identity";
 import { assertSourcingQualificationInput } from "./prospect-sourcing-service";
 import { firstContactBlocker, legacyWaveProofs, prepareSignature, verifyMatchingPreparation } from "./b2b-matching-preparation";
+import { registryEvidenceHints } from "./b2b-sourced-evidence";
+import { recordAuditedCompanySignals } from "./b2b-company-signals";
 
 const hash = (v: unknown) =>
   createHash("sha256").update(JSON.stringify(v)).digest("hex");
@@ -211,6 +213,7 @@ async function contextFor(item: PipelineItem, job: PipelineJob) {
     input: item.input,
     registry: item.input.sourcingRunId && item.input.registrySiren
       ? assertSourcingQualificationInput(item.input.sourcingRunId,item.input.registrySiren) : null,
+    registryHints: item.input.registrySiren ? registryEvidenceHints(item.input.registrySiren) : null,
     preparationMode: job.config.mode ?? "research",
     campaign: job.config.campaign,
     company: p
@@ -765,6 +768,7 @@ async function applyResearch(
         ]),
       ];
   }
+  item.receipts.signalIds = recordAuditedCompanySignals(cid,r);
   const targetText = r.targets
     .map(
       (t) =>

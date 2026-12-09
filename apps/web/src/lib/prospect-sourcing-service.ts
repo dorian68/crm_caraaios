@@ -9,6 +9,7 @@ import {
   createSourcingRunSchema,
   type CreateSourcingRun,
   type SourcingClassification,
+  type SourcingCrmMatch,
   type SourcingEntry,
   type SourcingPage,
   type SourcingReason,
@@ -18,6 +19,7 @@ import {
   type SourcingTerritory,
 } from "./prospect-sourcing-contract";
 import { sourcingDb, sourcingWrite } from "./prospect-sourcing-db";
+import { sourcingIdentityIndex } from "./prospect-sourcing-identity";
 
 const sourcePageSize = 750;
 const sireneUrl = "https://www.data.gouv.fr/datasets/base-sirene-des-entreprises-et-de-leurs-etablissements-siren-siret";
@@ -49,11 +51,14 @@ type StoredRun = {
   created_at: string;
   updated_at: string;
   background_error: string | null;
+  novelty_policy: SourcingRun["noveltyPolicy"] | null;
 };
 type Candidate = {
   siren: string;
   siret: string;
   companyName: string;
+  companyAlias: string | null;
+  establishmentAlias: string | null;
   city: string;
   territory: SourcingTerritory;
   establishmentCount: number;
@@ -83,12 +88,13 @@ function getRunRow(id: string) {
 }
 
 function mapRun(row: StoredRun): SourcingRun {
-  const counts = { target: 0, surplus: 0, outside: 0, uncertain: 0, total: 0 };
-  const rows = sourcingDb().prepare(`SELECT classification, COUNT(*) AS count
-    FROM prospect_sourcing_entries WHERE run_id=? GROUP BY classification`).all(row.id) as
-    Array<{ classification: SourcingClassification; count: number }>;
-  for (const { classification, count } of rows) {
-    counts[classification] = count;
+  const counts: SourcingRun["counts"] = { target: 0, surplus: 0, outside: 0, uncertain: 0, total: 0 };
+  if (row.novelty_policy === "new_crm_only") counts.existing = 0;
+  const rows = sourcingDb().prepare(`SELECT CASE WHEN crm_exclusion=1 THEN 'existing' ELSE classification END AS bucket,
+    COUNT(*) AS count FROM prospect_sourcing_entries WHERE run_id=? GROUP BY bucket`).all(row.id) as
+    Array<{ bucket: SourcingClassification; count: number }>;
+  for (const { bucket, count } of rows) {
+    counts[bucket] = count;
     counts.total += count;
   }
   return {
@@ -101,6 +107,7 @@ function mapRun(row: StoredRun): SourcingRun {
     counts,
     targetReached: row.state === "target_reached",
     ...(row.background_error ? {backgroundError:row.background_error} : {}),
+    ...(row.novelty_policy ? {noveltyPolicy:row.novelty_policy} : {}),
   };
 }
 
@@ -147,8 +154,13 @@ function registryPage(db: DatabaseSync, request: SourcingRequest, after: string)
   const matches = (column: string) => codePatterns.map(() => `REPLACE(UPPER(${column}),'.','') LIKE ?`).join(" OR ");
   const localOrder = codePatterns.length ? `CASE WHEN ${matches("local.naf_code")} THEN 0 ELSE 1 END,` : "";
   const selection = codePatterns.length ? `AND (${matches("c.primary_activity")} OR ${matches("e.naf_code")})` : "";
+  const companyColumns = db.prepare("PRAGMA table_info(companies)").all();
+  const establishmentColumns = db.prepare("PRAGMA table_info(establishments)").all();
+  const companyAlias = companyColumns.some(({ name }) => name === "usual_name") ? "c.usual_name" : "NULL";
+  const establishmentAlias = establishmentColumns.some(({ name }) => name === "trade_name") ? "e.trade_name" : "NULL";
   const sql = `
     SELECT c.siren, e.siret, c.legal_name AS companyName, e.commune AS city,
+      ${companyAlias} AS companyAlias, ${establishmentAlias} AS establishmentAlias,
       SUBSTR(e.commune_code,1,3) AS territory, c.primary_activity AS activityCode,
       e.naf_code AS establishmentActivityCode, c.workforce_band AS band,
       c.workforce_year AS year, c.source_reference_date AS referenceDate,
@@ -170,7 +182,7 @@ function registryPage(db: DatabaseSync, request: SourcingRequest, after: string)
   ) as Candidate[];
 }
 
-function classify(candidate: Candidate, request: SourcingRequest, hasRoom: boolean): StoredEntry {
+function classify(candidate: Candidate, request: SourcingRequest, hasRoom: boolean, crmMatch: SourcingCrmMatch | null): StoredEntry {
   const range = candidate.band ? bands[candidate.band] : undefined;
   const activity = candidate.activityCode?.toUpperCase().replace(".", "");
   const reasons: SourcingReason[] = [];
@@ -190,7 +202,15 @@ function classify(candidate: Candidate, request: SourcingRequest, hasRoom: boole
     }
   }
   let classification: SourcingClassification;
-  if (reasons.includes("activity_outside") || reasons.includes("workforce_outside")) classification = "outside";
+  if (crmMatch && crmMatch.kind !== "ambiguous") {
+    classification = "existing";
+    reasons.push(crmMatch.kind === "siren" ? "crm_existing_identity" :
+      crmMatch.kind === "name_commune" ? "crm_existing_name_commune" : "crm_existing_name_domain");
+  } else if (reasons.includes("activity_outside") || reasons.includes("workforce_outside")) classification = "outside";
+  else if (crmMatch?.kind === "ambiguous") {
+    classification = "uncertain";
+    reasons.push("crm_ambiguous_identity");
+  }
   else if (reasons.length) classification = "uncertain";
   else if (hasRoom) {
     classification = "target";
@@ -203,12 +223,15 @@ function classify(candidate: Candidate, request: SourcingRequest, hasRoom: boole
     siren: candidate.siren,
     siret: candidate.siret,
     companyName: candidate.companyName,
+    companyAlias: candidate.companyAlias,
+    establishmentAlias: candidate.establishmentAlias,
     city: candidate.city,
     territory: candidate.territory,
     establishmentCount: candidate.establishmentCount,
     establishmentCountScope: "registry_coverage",
     classification,
     reasonCodes: reasons,
+    ...(crmMatch ? { crmMatch } : {}),
     activityCode: candidate.activityCode,
     establishmentActivityCode: candidate.establishmentActivityCode,
     workforce: {
@@ -231,12 +254,15 @@ function advanceLocked(row: StoredRun, registry: ReturnType<typeof openRegistry>
     throw new SourcingError("Le stock Sirene a changé depuis le lancement. Créez une nouvelle recherche pour ce millésime.", "SOURCING_SOURCE_CHANGED", 409);
   }
   const candidates = registryPage(registry.db, run.request, row.scan_cursor);
-  const insert = sourcingDb().prepare("INSERT INTO prospect_sourcing_entries(run_id,siren,classification,evidence_json) VALUES(?,?,?,?)");
+  const db = sourcingDb();
+  const crmMatch = row.novelty_policy === "new_crm_only" ? sourcingIdentityIndex(db) : null;
+  const insert = db.prepare("INSERT INTO prospect_sourcing_entries(run_id,siren,classification,evidence_json,crm_exclusion) VALUES(?,?,?,?,?)");
   let included = run.counts.target;
   for (const candidate of candidates) {
-    const entry = classify(candidate, run.request, included < run.request.targetCount);
+    const entry = classify(candidate, run.request, included < run.request.targetCount, crmMatch?.(candidate) ?? null);
     if (entry.classification === "target") included += 1;
-    insert.run(run.id, entry.siren, entry.classification, JSON.stringify(entry));
+    const excluded = entry.classification === "existing";
+    insert.run(run.id, entry.siren, excluded ? "outside" : entry.classification, JSON.stringify(entry), excluded ? 1 : 0);
   }
   const state = included >= run.request.targetCount ? "target_reached" :
     candidates.length < sourcePageSize ? "exhausted" : "running";
@@ -263,8 +289,8 @@ export function createSourcingRun(raw: CreateSourcingRun): SourcingRun {
     try {
       const id = randomUUID();
       const now = new Date().toISOString();
-      db.prepare(`INSERT INTO prospect_sourcing_runs(id,idempotency_key,request_json,source_json,source_fingerprint,state,created_at,updated_at)
-        VALUES(?,?,?,?,?,'running',?,?)`).run(id, input.idempotencyKey, request, JSON.stringify(registry.source), registry.fingerprint, now, now);
+      db.prepare(`INSERT INTO prospect_sourcing_runs(id,idempotency_key,request_json,source_json,source_fingerprint,state,created_at,updated_at,novelty_policy)
+        VALUES(?,?,?,?,?,'running',?,?,'new_crm_only')`).run(id, input.idempotencyKey, request, JSON.stringify(registry.source), registry.fingerprint, now, now);
       return advanceLocked(getRunRow(id), registry);
     } finally {
       registry.db.close();
@@ -321,12 +347,14 @@ export function getSourcingRun(id: string) {
   return mapRun(getRunRow(id));
 }
 
-function hydrateEntry(id: string, value: string): SourcingEntry {
+function hydrateEntry(id: string, value: string, matchCurrent?: ReturnType<typeof sourcingIdentityIndex>): SourcingEntry {
   const entry = JSON.parse(value) as StoredEntry;
-  const crmCompanyId = getProspectByFrenchIdentity(entry.siren)?.id ?? null;
+  const crmMatch = entry.crmMatch ?? matchCurrent?.(entry);
+  const crmCompanyId = crmMatch?.companyId ?? (matchCurrent ? null : getProspectByFrenchIdentity(entry.siren)?.id ?? null);
   return {
     ...entry,
     crmCompanyId,
+    ...(crmMatch ? { crmMatch } : {}),
     companyInput: {
       ...(crmCompanyId ? { companyId: crmCompanyId } : {}),
       companyName: entry.companyName,
@@ -339,16 +367,19 @@ function hydrateEntry(id: string, value: string): SourcingEntry {
 
 export function getSourcingPage(id: string, page: SourcingPage) {
   const run = getSourcingRun(id);
-  const args = page.classification
-    ? [id, page.after ?? "", page.classification, page.limit + 1]
+  const classified = page.classification === "existing" ? undefined : page.classification;
+  const args = classified
+    ? [id, page.after ?? "", classified, page.limit + 1]
     : [id, page.after ?? "", page.limit + 1];
   const rows = sourcingDb().prepare(`SELECT evidence_json, siren FROM prospect_sourcing_entries
-    WHERE run_id=? AND siren>? ${page.classification ? "AND classification=?" : ""} ORDER BY siren LIMIT ?`)
+    WHERE run_id=? AND siren>? ${page.classification === "existing" ? "AND crm_exclusion=1" :
+      classified ? "AND classification=? AND crm_exclusion=0" : ""} ORDER BY siren LIMIT ?`)
     .all(...args) as Array<{ evidence_json: string; siren: string }>;
   const selected = rows.slice(0, page.limit);
+  const matchCurrent = sourcingIdentityIndex(sourcingDb());
   return {
     run,
-    entries: selected.map((row) => hydrateEntry(id, row.evidence_json)),
+    entries: selected.map((row) => hydrateEntry(id, row.evidence_json, matchCurrent)),
     nextCursor: rows.length > page.limit ? selected.at(-1)?.siren ?? null : null,
   };
 }

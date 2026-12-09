@@ -20,6 +20,7 @@ const categories = {
   surplus: "Cibles supplémentaires",
   outside: "Hors des critères",
   uncertain: "À vérifier",
+  existing: "Déjà dans le CRM",
 };
 const reasons: Record<string, string> = {
   criteria_met: "Les critères sont remplis.",
@@ -29,6 +30,10 @@ const reasons: Record<string, string> = {
   workforce_unknown: "Effectif non renseigné.",
   workforce_overlap: "La tranche d’effectif chevauche les bornes demandées.",
   workforce_outside: "Effectif hors de la tranche demandée.",
+  crm_existing_identity: "SIREN ou SIRET déjà rattaché à une fiche.",
+  crm_existing_name_commune: "Même raison sociale ou enseigne dans la même commune et le même territoire.",
+  crm_existing_name_domain: "Même entreprise et même domaine professionnel.",
+  crm_ambiguous_identity: "Rapprochement CRM à confirmer. Identité ou commune à vérifier.",
 };
 type Page = { run: SourcingRun; entries: SourcingEntry[]; nextCursor: string | null };
 type Query = { runId: string; category: keyof typeof categories | ""; cursors: string[] };
@@ -183,10 +188,11 @@ export function ProspectSourcingPanel({
 
   const current = runs?.find((run) => run.id === query?.runId);
   const activePage = page?.query === query ? page?.result : undefined;
-  const availableTargets = activePage?.entries.filter((entry) => entry.classification === "target" && !selected[entry.siren]) ?? [];
+  const canPrepare = (entry: SourcingEntry) => ["target", "surplus"].includes(entry.classification) && !entry.crmMatch && !entry.crmCompanyId;
+  const availableTargets = activePage?.entries.filter((entry) => entry.classification === "target" && canPrepare(entry) && !selected[entry.siren]) ?? [];
   return <details id="sourcing" className={styles.searchSection} open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
     <summary><span><Search size={16} aria-hidden="true" /> Rechercher des entreprises</span><ChevronDown size={16} aria-hidden="true" /></summary>
-    <p className={styles.muted}>Collecte sur le registre local Sirene. Chaque entreprise relevée est conservée avec la raison de son classement.</p>
+    <p className={styles.muted}>Collecte sur le registre local Sirene. Le quota porte sur les entreprises nouvelles dans le CRM. Chaque entreprise relevée est conservée avec la raison de son classement.</p>
     <form className={styles.criteria} onSubmit={submit}>
       <label className={styles.wide}>Nom de la collecte <input name="name" required maxLength={140} placeholder="Ex. Agroalimentaire en Guadeloupe" /></label>
       <label>Territoire <select name="territory" defaultValue="971">
@@ -217,6 +223,7 @@ export function ProspectSourcingPanel({
           <strong aria-live="polite">{working && current.state === "running" ? "Collecte en cours" : sourcingStates[current.state]}</strong>
           <p>{sourcingTerritories[current.request.territory]}{current.request.activityCodes.length ? ` · NAF ${current.request.activityCodes.join(", ")}` : ""}</p>
           <p>{current.source.name}{current.source.referenceDate ? ` · relevé du ${sourcingDate(current.source.referenceDate)}` : ""}</p>
+          {!current.noveltyPolicy ? <p>Collecte historique. Le quota d’origine pouvait inclure des entreprises déjà dans le CRM.</p> : null}
         </div>
         {current.state === "running" && !working ? <button className={styles.secondary} type="button" onClick={() => void collect(async () => current)}>Reprendre la collecte</button> : null}
         {current.backgroundError ? <p className={styles.error} role="status">{current.backgroundError}</p> : null}
@@ -227,7 +234,7 @@ export function ProspectSourcingPanel({
           changeQuery({ runId: query.runId, category: event.target.value as Query["category"], cursors: [] });
         }}>
           <option value="">Tous les résultats · {sourcingNumber.format(current.counts.total)}</option>
-          {Object.entries(categories).map(([key, label]) => <option value={key} key={key}>{label} · {sourcingNumber.format(current.counts[key as keyof typeof categories])}</option>)}
+          {Object.entries(categories).filter(([key]) => key !== "existing" || current.noveltyPolicy).map(([key, label]) => <option value={key} key={key}>{label} · {sourcingNumber.format(current.counts[key as keyof typeof categories] ?? 0)}</option>)}
         </select></label>
         {availableTargets.length > 1 ? <button className={styles.secondary} type="button" onClick={() => addToBatch(availableTargets)}>Ajouter les {availableTargets.length} cibles affichées</button> : null}
       </div>
@@ -249,9 +256,11 @@ export function ProspectSourcingPanel({
             <a href={entry.sourceUrl} target="_blank" rel="noreferrer">Source du SIREN {entry.siren}</a>
             {entry.establishmentActivityCode && entry.establishmentActivityCode !== entry.activityCode ? <a href={entry.establishmentSourceUrl} target="_blank" rel="noreferrer">Établissement · {entry.establishmentActivityCode}</a> : null}
           </div>
-          <button className={styles.secondary} type="button" disabled={Boolean(selected[entry.siren])}
+          {canPrepare(entry) ? <button className={styles.secondary} type="button" disabled={Boolean(selected[entry.siren])}
             aria-label={selected[entry.siren] ? `${entry.companyName} dans le lot` : `Ajouter ${entry.companyName} au lot`}
-            onClick={() => addToBatch([entry])}>{selected[entry.siren] ? "Dans le lot" : "Ajouter au lot"}</button>
+            onClick={() => addToBatch([entry])}>{selected[entry.siren] ? "Dans le lot" : "Ajouter au lot"}</button> :
+            (entry.crmMatch?.kind === "ambiguous" && entry.classification !== "uncertain" ? <small>Identité CRM à vérifier</small> :
+              entry.crmCompanyId && entry.classification !== "existing" ? <small>Déjà dans le CRM</small> : null)}
         </li>)}
       </ul> : null}
       {query.cursors.length || activePage?.nextCursor ? <nav className={styles.pagination} aria-label="Pages des résultats de sourcing">

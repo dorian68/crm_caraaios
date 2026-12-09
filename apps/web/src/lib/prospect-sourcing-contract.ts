@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 export const sourcingTerritories = ["971", "972", "973", "all"] as const;
-export const sourcingClassifications = ["target", "surplus", "outside", "uncertain"] as const;
+export const sourcingClassifications = ["target", "surplus", "outside", "uncertain", "existing"] as const;
 export const sourcingRequestSchema = z.object({
   name: z.string().trim().min(1).max(140),
   territory: z.enum(sourcingTerritories),
@@ -34,7 +34,12 @@ export type SourcingPage = z.output<typeof sourcingPageSchema>;
 export type SourcingClassification = typeof sourcingClassifications[number];
 export type SourcingTerritory = Exclude<typeof sourcingTerritories[number], "all">;
 export type SourcingReason = "criteria_met" | "target_quota_met" | "activity_missing"
-  | "activity_outside" | "workforce_unknown" | "workforce_overlap" | "workforce_outside";
+  | "activity_outside" | "workforce_unknown" | "workforce_overlap" | "workforce_outside"
+  | "crm_existing_identity" | "crm_existing_name_commune" | "crm_existing_name_domain" | "crm_ambiguous_identity";
+export type SourcingCrmMatch = {
+  kind: "siren" | "name_commune" | "name_domain" | "ambiguous";
+  companyId: string | null;
+};
 export type SourcingSource = {
   name: string;
   url: string;
@@ -48,9 +53,10 @@ export type SourcingRun = {
   createdAt: string;
   updatedAt: string;
   source: SourcingSource;
-  counts: Record<SourcingClassification | "total", number>;
+  counts: Record<Exclude<SourcingClassification, "existing"> | "total", number> & { existing?: number };
   targetReached: boolean;
   backgroundError?: string;
+  noveltyPolicy?: "new_crm_only";
 };
 export type SourcingEntry = {
   siren: string;
@@ -63,6 +69,9 @@ export type SourcingEntry = {
   classification: SourcingClassification;
   reasonCodes: SourcingReason[];
   crmCompanyId: string | null;
+  crmMatch?: SourcingCrmMatch;
+  companyAlias?: string | null;
+  establishmentAlias?: string | null;
   companyInput: { companyId?: string; companyName: string; country: "France"; registrySiren: string; sourcingRunId: string };
   activityCode: string | null;
   establishmentActivityCode: string | null;

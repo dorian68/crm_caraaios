@@ -24,6 +24,7 @@ export type SourcingPreparation = {
   counts: {
     eligible: number;
     alreadyAssigned: number;
+    alreadyInCrm?: number;
     deferred: number;
     planned: number;
     enqueued: number;

@@ -34,6 +34,11 @@ export function sourcingDb() {
     const columns = db.prepare("PRAGMA table_info(prospect_sourcing_runs)").all();
     if (!columns.some((column) => column.name === "background_error"))
       db.exec("ALTER TABLE prospect_sourcing_runs ADD COLUMN background_error TEXT");
+    if (!columns.some((column) => column.name === "novelty_policy"))
+      db.exec("ALTER TABLE prospect_sourcing_runs ADD COLUMN novelty_policy TEXT");
+    const entries = db.prepare("PRAGMA table_info(prospect_sourcing_entries)").all();
+    if (!entries.some((column) => column.name === "crm_exclusion"))
+      db.exec("ALTER TABLE prospect_sourcing_entries ADD COLUMN crm_exclusion INTEGER NOT NULL DEFAULT 0");
     initialized.add(db);
   }
   return db;
